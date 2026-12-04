@@ -2,6 +2,16 @@
 
 Todos los cambios notables en **TEPUI // Gran Sabana Sonic Lab** se documentan automáticamente en este archivo siguiendo [Conventional Commits](https://www.conventionalcommits.org/) y [Semantic Versioning](https://semver.org/).
 
+## [1.28.0](https://github.com/davidcastilloc/tepui-vst/compare/v1.27.0...v1.28.0) (2026-12-04)
+
+### Nuevas Funcionalidades (Features)
+
+* **sdk:** expand QWERTY key forwarding in wgpu_egui and add cross-platform xtask audit ([0767acf](https://github.com/davidcastilloc/tepui-vst/commit/0767acf1ef7f56059779e6f2511758d88a9579ad))
+
+# Changelog
+
+Todos los cambios notables en **TEPUI // Gran Sabana Sonic Lab** se documentan automáticamente en este archivo siguiendo [Conventional Commits](https://www.conventionalcommits.org/) y [Semantic Versioning](https://semver.org/).
+
 ## [1.27.0](https://github.com/davidcastilloc/tepui-vst/compare/v1.26.0...v1.27.0) (2026-12-04)
 
 ### Nuevas Funcionalidades (Features)
