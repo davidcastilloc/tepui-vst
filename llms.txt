@@ -6,7 +6,7 @@ This repository provides a zero-allocation Rust DSP SDK and two certified UI ada
 
 ## Core Architecture & Golden Rules for AI Agents
 
-1. **Zero Audio-Thread Allocations (`GATE-02`)**: Never allocate heap memory (`Vec::new`, `Box::new`, `String`, `format!`) or lock a `Mutex`/`RwLock` inside `DspEngine::process_block()`. Pre-allocate buffers inside `DspEngine::prepare(sample_rate, max_block_size)`.
+1. **Zero Audio-Thread Allocations (`GATE-02`)**: Never allocate heap memory (`Vec::new`, `Box::new`, `String`, `format!`) or lock a `Mutex`/`RwLock` inside `DspEngine::process_block()`. Pre-allocate buffers inside `DspEngine::initialize(sample_rate, max_block_size)`.
 2. **Parameter Smoothing**: Always smooth normalized or plain parameter changes on the audio thread using `dsp_core::primitives::OnePoleSmoother` to prevent zipper noise.
 3. **Lock-Free Parameter & Telemetry Transport**:
    - Host/GUI -> Audio Thread: `base_plugin_core::AtomicParamBank<MAX_PLUGIN_PARAMS>` ($O(1)$ atomic `u32` bit-cast `f32` loads/stores), `CustomEventQueue`, and `DragReadyState`.
@@ -20,7 +20,7 @@ This repository provides a zero-allocation Rust DSP SDK and two certified UI ada
 
 - Scaffold a WebView plugin (default): `cargo run --package xtask -- new-plugin --name "My Plugin" --vendor "MyStudio" --id "com.mystudio.myplugin"`
 - Scaffold a Native `wgpu/egui` plugin: `cargo run --package xtask -- new-plugin --name "My Plugin" --vendor "MyStudio" --id "com.mystudio.myplugin" --ui wgpu-egui`
-- Run 4-Gate Certification Audit: `powershell -ExecutionPolicy Bypass -File scripts/audit_plugin_architecture.ps1`
+- Run 4-Gate Certification Audit (cross-platform): `cargo run --package xtask -- audit` (or `powershell -ExecutionPolicy Bypass -File scripts/audit_plugin_architecture.ps1`)
 - Build Standalone `.exe`: `cargo build --release -p <plugin_slug> --bin <plugin_slug>_app`
 - Bundle `.vst3` & `.clap`: `cargo run --package xtask -- bundle <plugin_slug> --release`
 

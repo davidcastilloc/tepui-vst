@@ -1,40 +1,57 @@
-# Open Audio Stack (`rust-webview-vst-template`) — Complete AI Context (`llms-full.txt`)
+# Open Audio Stack v2 (`rust-webview-vst-template`) — Complete AI Context (`llms-full.txt`)
 
-> Feed this single file into Claude, Cursor, Windsurf, ChatGPT, or Gemini to build a complete, real-time safe, 6-Skin VST3 / CLAP / Standalone audio plugin in Rust + WebView2/WebKit (`wry`).
+> Feed this single file into Claude, Cursor, Windsurf, ChatGPT, or Gemini to build a complete, real-time safe, 6-Skin VST3 / CLAP / Standalone audio plugin in Rust (`nih-plug`) using either **Serverless WebView (`wry` + `@audio-ui/react`)** or **Native GPU UI (`wgpu 25` DX12/Metal/Vulkan + `egui 0.32`)** plus **Win32 `CF_HDROP` Drag-to-DAW**.
 
 ---
 
-## 1. Stack Architecture & 4-Layer Crate DAG
+## 1. Stack Architecture & Pluggable 4-Layer Crate DAG
 
 ```text
-Layer 1: crates/dsp_core
-  ├── flush_denormal(x: f32) -> f32
-  ├── db_to_gain(db: f32) -> f32 / gain_to_db(gain: f32) -> f32
-  ├── OnePoleSmoother { set_Target, next_value, reset }
-  ├── BiquadFilter { LowPass, HighPass, BandPass, Notch, Peaking, LowShelf, HighShelf }
-  ├── EnvelopeFollower { set_attack_ms, set_release_ms, process_sample }
-  ├── SoftClipper { process_tanh, process_cubic, process_asymmetric_tube }
-  └── DelayLine<const MAX_SAMPLES: usize> { write_and_read, read_hermite }
+Layer 1: crates/dsp_core (Zero heap allocations, no GUI/host deps)
+  ├── math: db_to_gain, gain_to_db, midi_to_hz, hz_to_midi, detune_cents_ratio,
+  │         lerp, hermite4, flush_denormal, sanitize_sample
+  ├── primitives: OnePoleSmoother, SeqLockArray<N> (64B aligned), SpscRingBuffer<T, N>
+  ├── filters: StateVariableFilter, LadderFilter24dB, CombFilter, AllpassFilter
+  ├── dynamics: EnvelopeDetector, FeedForwardCompressor, BrickwallLimiter
+  ├── modulation: AdsrEnvelope, AdsrStage, LfoOscillator, LfoWaveform
+  └── fx: StereoDelayLine, StereoChorus, AlgorithmicReverb
 
-Layer 2: crates/base_plugin_core
-  ├── trait DspEngine: Send + Sync + 'static
-  │     ├── fn reset(&mut self, sample_rate: f32)
-  │     ├── fn set_param(&mut self, id: &str, value: f32)
-  │     ├── fn get_param(&self, id: &str) -> Option<f32>
-  │     ├── fn process(&mut self, left: &mut [f32], right: &mut [f32]) -> TelemetryFrame
-  │     └── fn param_specs(&self) -> Vec<ParamSpec>
-  ├── struct TelemetryRing (lock-free atomic bit-packed f32 L/R Peak, RMS, GR)
-  ├── struct PresetBank<P> (JSON preset serialization & factory bank)
-  └── macro declare_plugin_contract! (auto-generates 4 unit tests proving UI <-> DSP integrity)
+Layer 2: crates/base_plugin_core (100% UI-agnostic — GATE-03 enforced)
+  ├── trait DspEngine: Send + 'static
+  │     ├── type Telemetry: Serialize + Send + Sync + 'static
+  │     ├── fn initialize(&mut self, sample_rate: f32, max_buffer_size: usize)
+  │     ├── fn reset(&mut self)
+  │     ├── fn process_block(&mut self, inputs, outputs, midi_in, midi_out, context, param_snapshot) -> ProcessStatus
+  │     ├── fn capture_telemetry(&self) -> Self::Telemetry
+  │     ├── fn param_descriptors(&self) -> &'static [ParamDescriptor]
+  │     ├── fn latency_samples(&self) -> u32
+  │     └── fn tail_samples(&self) -> u32
+  ├── AtomicParamBank<MAX_PLUGIN_PARAMS>, LiveParamSnapshot, ParamDescriptor, ParamScale
+  ├── AtomicMeterBridge (O(1) lock-free peak L/R + gain_reduction_db)
+  ├── HostTransportContext (includes editor_open: bool)
+  ├── HardwareSkinId (Minimal, Dark, Retro, Synth70, Gunmetal, Phosphor) & SkinPalette
+  ├── UiPreferences (atomic JSON persistence), CustomEventQueue (bounded), DragReadyState
+  └── GATE-04 contract macros: declare_plugin_contract! (WebView) & declare_native_plugin_contract! (Native)
 
-Layer 3: crates/base_plugin_webview
-  ├── trait WebViewBridgeHandler: Send + Sync + 'static
-  └── struct GenericWebViewEditor (Win32 HWND_MESSAGE SetTimer pump + Per-Executable isolated UDF + 30Hz native telemetry dispatch)
+Layer 3 (Pluggable UI & OS Adapters):
+  ├── crates/base_plugin_webview
+  │     ├── GenericWebViewEditor (wry serverless app://localhost/, isolated UDF profile, Win32 HWND_MESSAGE pump)
+  │     ├── GuiToHostCommand, HostToGuiEvent (including CustomEvent), IpcExtensionHandler
+  │     └── re-exports AtomicMeterBridge
+  ├── crates/base_plugin_wgpu_egui
+  │     ├── WgpuEguiEditor (wgpu 25 DX12/Metal/Vulkan + egui 0.32 + baseview, 0x0 surface guard, QWERTY forwarding)
+  │     ├── trait WgpuEguiApp { fn ui(&mut self, ctx, host); fn on_files_dropped(&mut self, paths); }
+  │     ├── EditorHostBridge (set_param, skin/set_skin, request_resize, start_file_drag, meter_bridge)
+  │     ├── skins::visuals_for_skin / skins::to_color32 (all 6 HardwareSkinId themes)
+  │     └── waveform_ruler (snap_time_to_grid, shift_loop_window, clamp_zoom)
+  └── crates/base_plugin_dnd
+        ├── encode_hdrop_paths, validate_draggable_files (rejects .tmp/locked, strips \\?\)
+        └── Win32 multi-file CF_HDROP DoDragDrop + deferred HWND subclass + SafeFileDropTarget
 
-Layer 4: crates/<your_plugin_slug>
-  ├── src/lib.rs (implements DspEngine, nih_plug::Plugin, GenericWebViewEditor, and declare_plugin_contract!)
+Layer 4: crates/<your_plugin_slug> + crates/xtask
+  ├── src/lib.rs (DspEngine, nih_plug::Plugin, GenericWebViewEditor OR WgpuEguiEditor, GATE-04 macro)
   ├── src/bin/<slug>_app.rs (Standalone desktop app via nih_plug::wrapper::standalone)
-  └── ui/dist/index.html (6-Skin HTML/CSS/JS or React @audio-ui bundle embedded via include_str!)
+  └── crates/xtask: new-plugin --ui <webview|wgpu-egui>, audit (cross-platform 4-Gate GOLD), bundle
 ```
 
 ---
@@ -43,129 +60,173 @@ Layer 4: crates/<your_plugin_slug>
 
 ```rust
 use dsp_core::{
-    db_to_gain, flush_denormal, gain_to_db, BiquadFilter, BiquadMode, DelayLine,
-    EnvelopeFollower, OnePoleSmoother, SoftClipper,
+    db_to_gain, flush_denormal, gain_to_db, BrickwallLimiter, EnvelopeDetector,
+    FeedForwardCompressor, OnePoleSmoother, StateVariableFilter,
 };
 
-// 1. Parameter smoothing (mandatory for knobs to prevent zipper noise)
-let mut smoother = OnePoleSmoother::new(0.0, 5.0, 48000.0); // (initial, time_ms, sample_rate)
-smoother.set_sample_rate(sample_rate, 5.0);
-smoother.set_target(new_knob_value);
-let smoothed_val = smoother.next_value();
+// 1. Parameter smoothing (mandatory to prevent zipper noise)
+let mut smoother = OnePoleSmoother::new(1.0, 5.0, 48_000.0); // (initial, time_ms, sample_rate)
+smoother.reset_to(1.0);
+smoother.set_target(db_to_gain(6.0));
+let g = smoother.next_sample();
 
-// 2. Biquad Filter (Zero-allocation Audio EQ Cookbook)
-let mut filter_l = BiquadFilter::new();
-filter_l.configure(BiquadMode::Peaking, 1000.0, 0.707, 6.0, sample_rate); // (mode, cutoff_hz, q, gain_db, sr)
-let y = filter_l.process_sample(x);
+// 2. Cytomic ZDF State Variable Filter
+let mut svf = StateVariableFilter::new();
+svf.set_sample_rate(48_000.0);
+svf.set_params(1_200.0, 0.707);
+let (lp, _bp, _hp, _notch) = svf.process_multimode(x);
 
-// 3. Envelope Follower (Peak/RMS ballistics in dB)
-let mut env = EnvelopeFollower::new(10.0, 100.0, sample_rate);
-env.set_attack_ms(5.0);
-env.set_release_ms(80.0);
-let env_linear = env.process_sample(x);
+// 3. Dynamics
+let mut comp = FeedForwardCompressor::new(48_000.0);
+comp.set_params(-12.0, 4.0, 3.0, 0.0);
+let (y_l, y_r) = comp.process_stereo(in_l, in_r);
 
-// 4. SoftClipper (Analog saturation)
-let y_tanh = SoftClipper::process_tanh(x, drive_gain);
-let y_tube = SoftClipper::process_asymmetric_tube(x, drive_gain, 0.15);
-
-// 5. DelayLine (Compile-time stack/struct buffer — zero runtime heap reallocations)
-let mut delay: DelayLine<96000> = DelayLine::new();
-let delayed = delay.write_and_read(input_sample, delay_samples_float);
+let mut limiter = BrickwallLimiter::new(48_000.0, -0.2);
+let (out_l, out_r) = limiter.process_stereo(y_l, y_r);
 ```
 
 ---
 
-## 3. `crates/base_plugin_core` & `declare_plugin_contract!` Reference
+## 3. Choosing Your UI Adapter (Layer 3)
 
-Every plugin MUST implement `DspEngine` and invoke `declare_plugin_contract!` at the bottom of `src/lib.rs`:
+### Option A: Native GPU UI (`base_plugin_wgpu_egui` — recommended for zero-WebView plugins)
 
 ```rust
-use base_plugin_core::contract::{DspImpact, ParamDescriptor, PluginContractManifest};
-use base_plugin_core::{declare_plugin_contract, DspEngine, ParamSpec, TelemetryFrame};
+use base_plugin_core::{
+    AtomicMeterBridge, AtomicParamBank, HardwareSkinId, MAX_PLUGIN_PARAMS,
+};
+use base_plugin_wgpu_egui::{
+    skins, EditorHostBridge, WgpuEguiApp, WgpuEguiEditor, WgpuEguiEditorState,
+};
 
-declare_plugin_contract!(
-    engine_constructor: || MyPluginDspEngine::new(48_000.0),
-    ui_html: include_str!("../ui/dist/index.html"),
-    manifest: PluginContractManifest {
-        plugin_slug: "my_plugin",
-        required_skins: &["minimal", "dark", "retro", "synth70", "gunmetal", "phosphor"],
-        params: &[
-            ParamDescriptor {
-                id: "drive_db",
-                ui_selector: "knob-drive",
-                default_val: 0.0,
-                test_val: 12.0,
-                expected_impact: DspImpact::AmplifiesRms { min_ratio: 1.15 },
-            },
-            ParamDescriptor {
-                id: "bypass",
-                ui_selector: "btn-bypass",
-                default_val: 0.0,
-                test_val: 1.0,
-                expected_impact: DspImpact::PassThroughEqual,
-            },
-        ],
+struct MyPluginUi;
+
+impl WgpuEguiApp for MyPluginUi {
+    fn ui(&mut self, ctx: &egui::Context, host: &mut EditorHostBridge<'_>) {
+        let pal = host.skin().palette();
+        let (peak_l, peak_r, _gr) = host.meter_bridge.read_snapshot();
+        egui::CentralPanel::default().show(ctx, |ui| {
+            ui.heading(egui::RichText::new("My Plugin").color(skins::to_color32(pal.accent_primary)));
+            ui.label(format!("Peak L/R: {:.3} / {:.3}", peak_l, peak_r));
+            let mut norm = host.param_bank.load_normalized(0);
+            if ui.add(egui::Slider::new(&mut norm, 0.0..=1.0).text("Gain")).changed() {
+                host.set_param(0, norm);
+            }
+        });
     }
+}
+```
+
+### Option B: Serverless WebView UI (`base_plugin_webview` + `@audio-ui/react` or single-file HTML/CSS/JS)
+
+- Embed HTML/CSS/JS via `include_str!()` and pass to `GenericWebViewEditor::new(...)`.
+- UI -> Rust commands (`window.ipc.postMessage`):
+  - `{"cmd":"ParamGestureBegin","data":{"param_id":0}}`
+  - `{"cmd":"ParamSetValue","data":{"param_id":0,"value":0.5}}`
+  - `{"cmd":"ParamGestureEnd","data":{"param_id":0}}`
+- Rust -> UI telemetry: `GET /api/telemetry` or `window.__onMeterFrame(peakL, peakR)` pushed from `AtomicMeterBridge`.
+- React Tier-2 components live in `packages/base-plugin-ui` (`PluginKnob`, `PluginFader`, `PluginXYPad`, `PluginLevelMeter`, `PluginHeader`, `skins.css`).
+
+---
+
+## 4. `GATE-04` Contract Certification Macros (`crates/base_plugin_core`)
+
+### Native `wgpu/egui` plugins (`declare_native_plugin_contract!`)
+
+```rust
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use base_plugin_core::contract_harness::{DspImpact, TestSignal};
+    use base_plugin_core::{declare_native_plugin_contract, HardwareSkinId};
+
+    declare_native_plugin_contract!(
+        test_name: test_native_plugin_contract_certification,
+        plugin_name: "MyNativePlugin",
+        engine_type: MyNativePluginEngine,
+        registered_control_ids: ["slider-gain", "btn-bypass"],
+        controls: [
+            GainSlider => {
+                param_index: 0,
+                control_id: "slider-gain",
+                proof: DspImpact::AmplifiesRms,
+                stimulus: TestSignal::LinearChirp
+            },
+            BypassButton => {
+                param_index: 1,
+                control_id: "btn-bypass",
+                proof: DspImpact::PassThroughEqual,
+                stimulus: TestSignal::LinearChirp
+            }
+        ],
+        skins: [
+            HardwareSkinId::Minimal,
+            HardwareSkinId::Dark,
+            HardwareSkinId::Retro,
+            HardwareSkinId::Synth70,
+            HardwareSkinId::Gunmetal,
+            HardwareSkinId::Phosphor,
+        ]
+    );
+}
+```
+
+### WebView plugins (`declare_plugin_contract!`)
+
+```rust
+declare_plugin_contract!(
+    plugin_name: "MyWebViewPlugin",
+    engine_type: MyWebViewEngine,
+    html_source: MY_PLUGIN_HTML,
+    css_source: MY_PLUGIN_CSS,
+    controls: [
+        DriveKnob => {
+            param_index: 0,
+            dom_id: "knob-drive",
+            ipc_cmd: "ParamSetValue",
+            proof: DspImpact::AmplifiesRms,
+            stimulus: TestSignal::LinearChirp
+        },
+        BypassButton => {
+            param_index: 1,
+            dom_id: "btn-bypass",
+            ipc_cmd: "ParamSetValue",
+            proof: DspImpact::PassThroughEqual,
+            stimulus: TestSignal::LinearChirp
+        }
+    ],
+    skins: ["minimal", "dark", "retro", "synth70", "gunmetal", "phosphor"]
 );
 ```
 
-### Available `DspImpact` Variants for `declare_plugin_contract!`
-- `DspImpact::AmplifiesRms { min_ratio: f32 }`: Asserts that setting `id` to `test_val` increases output RMS by at least `min_ratio` over baseline.
-- `DspImpact::AttenuatesRms { max_ratio: f32 }`: Asserts that setting `id` to `test_val` reduces output RMS below `max_ratio` of baseline.
-- `DspImpact::AltersFrequencyResponse { min_delta_rms: f32 }`: Asserts that filtering or EQ changes output spectrum/RMS by at least `min_delta_rms`.
-- `DspImpact::MutatesTransient { min_peak_delta: f32 }`: Asserts that attack/release/compression alters crest factor or peak envelope.
-- `DspImpact::MutatesWaveform { min_sample_diff: f32 }`: Asserts that phase, saturation, delay, or stereo width mutates sample values by at least `min_sample_diff`.
-- `DspImpact::PassThroughEqual`: Asserts that enabling bypass makes output identical to dry input (`< 1e-4` error).
-
----
-
-## 4. WebView <-> Rust IPC Protocol (`window.ipc.postMessage`)
-
-### UI -> Rust Messages
-```javascript
-// 1. Notify Rust that the WebView DOM is ready (triggers initial state & telemetry timer)
-window.ipc.postMessage(JSON.stringify({ type: "Init" }));
-
-// 2. Mutate a DSP parameter in real time
-window.ipc.postMessage(JSON.stringify({
-  type: "SetParam",
-  id: "drive_db",
-  value: 6.5
-}));
-
-// 3. Load a factory preset
-window.ipc.postMessage(JSON.stringify({
-  type: "LoadPreset",
-  name: "Warm Bus Glue"
-}));
-```
-
-### Rust -> UI Events
-Rust calls `window.__ON_PLUGIN_TELEMETRY__(frame)` at 30 Hz and `window.__ON_PLUGIN_STATE__(state)` on preset/parameter sync:
-```javascript
-window.__ON_PLUGIN_TELEMETRY__ = function(frame) {
-  // frame = { peak_l: 0.42, peak_r: 0.40, rms_l: 0.21, rms_r: 0.20, gain_reduction_db: 3.2 }
-};
-```
+### Available `DspImpact` Variants
+- `DspImpact::AmplifiesRms` — RMS at `1.0` > RMS at `0.0`.
+- `DspImpact::AttenuatesRms` — RMS at `1.0` < RMS at `0.0`.
+- `DspImpact::AltersFrequencyResponse` — L1 spectral/waveform delta > `1e-3`.
+- `DspImpact::MutatesTransient` — L1 transient delta > `1e-3`.
+- `DspImpact::MutatesWaveform` — L1 sample delta > `1e-3`.
+- `DspImpact::PassThroughEqual` — Output at `1.0` matches dry input (`L1 < 1e-5`).
 
 ---
 
 ## 5. Step-by-Step Workflow for AI Agents
 
-1. **Generate the plugin skeleton**:
+1. **Scaffold the plugin skeleton**:
    ```powershell
+   # WebView (default)
    cargo run --package xtask -- new-plugin --name "Velvet Tape Saturator" --vendor "OpenAudioLab" --id "com.openaudiolab.velvettape"
+
+   # Native GPU wgpu 25 + egui 0.32 (zero WebView)
+   cargo run --package xtask -- new-plugin --name "Velvet Tape Saturator" --vendor "OpenAudioLab" --id "com.openaudiolab.velvettape" --ui wgpu-egui
    ```
-2. **Customize `crates/velvet_tape_saturator/src/lib.rs`**:
-   - Add your DSP fields (`BiquadFilter`, `SoftClipper`, `DelayLine`, `OnePoleSmoother`) to the engine struct.
-   - Implement `DspEngine::process()` with zero heap allocations.
-   - Update `crates/velvet_tape_saturator/ui/dist/index.html` with matching `id="knob-..."` controls and all 6 skins (`minimal`, `dark`, `retro`, `synth70`, `gunmetal`, `phosphor`).
-   - Update `declare_plugin_contract!` with a `ParamDescriptor` for every parameter.
-3. **Run the 4-Gate Certification Audit**:
+2. **Customize DSP & UI**:
+   - Pre-allocate all DSP state in `DspEngine::initialize()`. Never allocate (`Vec`, `Box`, `String`, `format!`) or lock inside `DspEngine::process_block()` or `Plugin::process()`.
+   - Keep `declare_native_plugin_contract!` or `declare_plugin_contract!` synchronized with every parameter and all 6 hardware skins.
+3. **Run the Cross-Platform 4-Gate Certification Audit**:
    ```powershell
-   powershell -ExecutionPolicy Bypass -File scripts/audit_plugin_architecture.ps1
+   cargo run --package xtask -- audit
    ```
-4. **Build Standalone `.exe` and VST3/CLAP bundles**:
+4. **Build Standalone `.exe` and VST3 / CLAP bundles**:
    ```powershell
    cargo build --release -p velvet_tape_saturator --bin velvet_tape_saturator_app
    cargo run --package xtask -- bundle velvet_tape_saturator --release

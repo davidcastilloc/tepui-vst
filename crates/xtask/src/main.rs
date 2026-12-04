@@ -722,6 +722,10 @@ crate-type = ["cdylib", "lib"]
 name = "{slug}_app"
 path = "src/bin/{slug}_app.rs"
 
+[features]
+default = []
+assert_process_allocs = ["base_plugin_core/assert_process_allocs"]
+
 [dependencies]
 dsp_core = {{ path = "../dsp_core" }}
 base_plugin_core = {{ path = "../base_plugin_core" }}
@@ -743,79 +747,145 @@ pub fn render_wgpu_egui_lib_rs(opts: &ScaffoldOptions, pascal: &str, bytes_fmt: 
     let vendor_name = &opts.vendor_name;
     let clap_id = &opts.clap_id;
     format!(
-        r#"use std::num::NonZeroU32;
-use std::sync::atomic::{{AtomicBool, Ordering}};
+        r#"#![allow(clippy::needless_range_loop)]
+
+use std::num::NonZeroU32;
+use std::sync::atomic::{{AtomicBool, AtomicU32, Ordering}};
 use std::sync::Arc;
 
 use base_plugin_core::{{
-    declare_native_plugin_contract, AtomicMeterBridge, AtomicParamBank, DspEngine,
-    HardwareSkinId, HostTransportContext, LiveParamSnapshot, NativeControlSpec, ParamDescriptor,
-    ParamIndex, ParamUnit, MAX_PLUGIN_PARAMS,
+    AtomicMeterBridge, AtomicParamBank, DspEngine, HardwareSkinId, HostTransportContext,
+    LiveParamSnapshot, MidiEvent, MidiOutputBuffer, ParamDescriptor, ParamIndex, ParamScale,
+    ProcessStatus as CoreProcessStatus, MAX_PLUGIN_PARAMS,
 }};
 use base_plugin_wgpu_egui::{{
     skins, EditorHostBridge, WgpuEguiApp, WgpuEguiEditor, WgpuEguiEditorState,
 }};
-use dsp_core::db_to_linear;
+use dsp_core::{{db_to_gain, flush_denormal, OnePoleSmoother}};
 use nih_plug::prelude::*;
 
 static STANDALONE_MODE: AtomicBool = AtomicBool::new(false);
 
+/// Enables Standalone execution mode for the desktop runner.
 pub fn set_standalone_mode(enabled: bool) {{
     STANDALONE_MODE.store(enabled, Ordering::Relaxed);
 }}
 
-const PARAMS_DESC: &[ParamDescriptor] = &[ParamDescriptor {{
-    id: 0,
-    name: "Output Gain",
-    min_value: -24.0,
-    max_value: 12.0,
-    default_value: 0.0,
-    unit: ParamUnit::Decibels,
-}}];
-
-const NATIVE_CONTROLS: &[NativeControlSpec] = &[NativeControlSpec {{
-    param_id: 0,
-    label: "GAIN",
-}}];
+pub const PARAMS_DESC: [ParamDescriptor; 2] = [
+    ParamDescriptor {{
+        index: 0,
+        id_str: "gain_db",
+        display_name: "Output Gain",
+        min_plain: -24.0,
+        max_plain: 12.0,
+        default_plain: 0.0,
+        scale: ParamScale::Decibels {{
+            min_db: -24.0,
+            max_db: 12.0,
+        }},
+        unit: "dB",
+        smoothing_ms: 5.0,
+        is_integer: false,
+    }},
+    ParamDescriptor {{
+        index: 1,
+        id_str: "bypass",
+        display_name: "Bypass",
+        min_plain: 0.0,
+        max_plain: 1.0,
+        default_plain: 0.0,
+        scale: ParamScale::Linear,
+        unit: "",
+        smoothing_ms: 0.0,
+        is_integer: true,
+    }},
+];
 
 pub struct {engine_struct} {{
     sample_rate: f32,
+    gain_smoother: OnePoleSmoother,
+    peak_l: AtomicU32,
+    peak_r: AtomicU32,
 }}
 
 impl Default for {engine_struct} {{
     fn default() -> Self {{
-        Self {{ sample_rate: 48_000.0 }}
+        Self {{
+            sample_rate: 48_000.0,
+            gain_smoother: OnePoleSmoother::new(1.0, 5.0, 48_000.0),
+            peak_l: AtomicU32::new(0),
+            peak_r: AtomicU32::new(0),
+        }}
     }}
 }}
 
 impl DspEngine for {engine_struct} {{
-    fn name(&self) -> &'static str {{ "{plugin_name}" }}
-    fn vendor(&self) -> &'static str {{ "{vendor_name}" }}
-    fn version(&self) -> &'static str {{ env!("CARGO_PKG_VERSION") }}
-    fn param_descriptors(&self) -> &'static [ParamDescriptor] {{ PARAMS_DESC }}
+    type Telemetry = (f32, f32);
 
-    fn prepare(&mut self, sample_rate: f32, _max_block_size: usize) {{
+    fn initialize(&mut self, sample_rate: f32, _max_buffer_size: usize) {{
         self.sample_rate = sample_rate.max(8_000.0);
+        self.gain_smoother = OnePoleSmoother::new(1.0, 5.0, self.sample_rate);
     }}
 
-    fn reset(&mut self) {{}}
+    fn reset(&mut self) {{
+        self.gain_smoother.reset_to(1.0);
+        self.peak_l.store(0, Ordering::Relaxed);
+        self.peak_r.store(0, Ordering::Relaxed);
+    }}
+
+    fn param_descriptors(&self) -> &'static [ParamDescriptor] {{
+        &PARAMS_DESC
+    }}
 
     fn process_block(
         &mut self,
         inputs: &[&[f32]],
         outputs: &mut [&mut [f32]],
+        _midi_in: &[MidiEvent],
+        _midi_out: &mut MidiOutputBuffer<'_>,
+        _context: &HostTransportContext,
         params: &LiveParamSnapshot,
-        _transport: &HostTransportContext,
-    ) {{
-        let gain = db_to_linear(params.get_plain(0, PARAMS_DESC[0].default_value));
-        let frames = outputs.iter().map(|c| c.len()).min().unwrap_or(0);
-        for ch in 0..outputs.len() {{
-            let src = inputs.get(ch).copied();
-            for i in 0..frames {{
-                let s = src.and_then(|c| c.get(i).copied()).unwrap_or(0.0);
-                outputs[ch][i] = s * gain;
-            }}
+    ) -> CoreProcessStatus {{
+        if outputs.len() < 2 || inputs.len() < 2 {{
+            return CoreProcessStatus::Sleep;
         }}
+        let target_gain = db_to_gain(params.get_plain(0));
+        let bypass = params.get_plain(1) >= 0.5;
+        self.gain_smoother.set_target(target_gain);
+
+        let frames = outputs[0]
+            .len()
+            .min(outputs[1].len())
+            .min(inputs[0].len())
+            .min(inputs[1].len());
+
+        let mut max_l = 0.0_f32;
+        let mut max_r = 0.0_f32;
+        for i in 0..frames {{
+            let in_l = inputs[0][i];
+            let in_r = inputs[1][i];
+            let g = self.gain_smoother.next_sample();
+            let (out_l, out_r) = if bypass {{
+                (in_l, in_r)
+            }} else {{
+                (flush_denormal(in_l * g), flush_denormal(in_r * g))
+            }};
+            outputs[0][i] = out_l;
+            outputs[1][i] = out_r;
+            max_l = max_l.max(out_l.abs());
+            max_r = max_r.max(out_r.abs());
+        }}
+
+        self.peak_l.store(max_l.to_bits(), Ordering::Relaxed);
+        self.peak_r.store(max_r.to_bits(), Ordering::Relaxed);
+        CoreProcessStatus::Normal
+    }}
+
+    fn capture_telemetry(&self) -> Self::Telemetry {{
+        (
+            f32::from_bits(self.peak_l.load(Ordering::Relaxed)),
+            f32::from_bits(self.peak_r.load(Ordering::Relaxed)),
+        )
     }}
 }}
 
@@ -823,13 +893,23 @@ impl DspEngine for {engine_struct} {{
 pub struct {params_struct} {{
     #[id = "out_gain"]
     pub gain_db: FloatParam,
+    #[id = "bypass"]
+    pub bypass: BoolParam,
 }}
 
 impl Default for {params_struct} {{
     fn default() -> Self {{
         Self {{
-            gain_db: FloatParam::new("Output Gain", 0.0, FloatRange::Linear {{ min: -24.0, max: 12.0 }})
-                .with_unit(" dB"),
+            gain_db: FloatParam::new(
+                "Output Gain",
+                0.0,
+                FloatRange::Linear {{
+                    min: -24.0,
+                    max: 12.0,
+                }},
+            )
+            .with_unit(" dB"),
+            bypass: BoolParam::new("Bypass", false),
         }}
     }}
 }}
@@ -839,12 +919,36 @@ struct {ui_struct};
 impl WgpuEguiApp for {ui_struct} {{
     fn ui(&mut self, ctx: &egui::Context, host: &mut EditorHostBridge<'_>) {{
         let pal = host.skin().palette();
+        let (peak_l, peak_r, _gr) = host.meter_bridge.read_snapshot();
         egui::CentralPanel::default().show(ctx, |ui| {{
-            ui.heading(egui::RichText::new("{plugin_name}").color(skins::to_color32(pal.accent_primary)));
-            ui.label(format!("Peak L/R: {{:.2}}", host.meter_bridge.peak_l()));
-            let mut norm = host.param_bank.load_normalized(0);
-            if ui.add(egui::Slider::new(&mut norm, 0.0_f32..=1.0_f32).text("Gain")).changed() {{
-                host.set_param(0, norm);
+            ui.horizontal(|ui| {{
+                ui.heading(
+                    egui::RichText::new("{plugin_name}")
+                        .color(skins::to_color32(pal.accent_primary)),
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {{
+                    for &skin in HardwareSkinId::ALL.iter().rev() {{
+                        let selected = host.skin() == skin;
+                        if ui.selectable_label(selected, skin.as_id()).clicked() {{
+                            host.set_skin(skin);
+                        }}
+                    }}
+                }});
+            }});
+            ui.separator();
+            ui.label(format!("Peak L: {{:.3}}  |  Peak R: {{:.3}}", peak_l, peak_r));
+
+            let mut gain_norm = host.param_bank.load_normalized(0);
+            if ui
+                .add(egui::Slider::new(&mut gain_norm, 0.0_f32..=1.0_f32).text("Output Gain"))
+                .changed()
+            {{
+                host.set_param(0, gain_norm);
+            }}
+
+            let mut bypassed = host.param_bank.load_normalized(1) >= 0.5;
+            if ui.checkbox(&mut bypassed, "Bypass").changed() {{
+                host.set_param(1, if bypassed {{ 1.0 }} else {{ 0.0 }});
             }}
         }});
     }}
@@ -893,17 +997,41 @@ impl Plugin for {plugin_struct} {{
     type SysExMessage = ();
     type BackgroundTask = ();
 
-    fn params(&self) -> Arc<dyn Params> {{ self.params.clone() }}
+    fn params(&self) -> Arc<dyn Params> {{
+        self.params.clone()
+    }}
 
     fn editor(&mut self, _async_executor: AsyncExecutor<Self>) -> Option<Box<dyn Editor>> {{
-        Some(Box::new(WgpuEguiEditor::new(
-            Self::NAME,
-            Arc::clone(&self.editor_state),
-            Arc::clone(&self.param_bank),
-            Arc::clone(&self.meter_bridge),
-            HardwareSkinId::Dark,
-            || {ui_struct},
-        )))
+        let params_for_daw = Arc::clone(&self.params);
+        let sync_cb = Arc::new(move |ctx: &dyn GuiContext, param_id: ParamIndex, norm: f32| {{
+            let setter = ParamSetter::new(ctx);
+            let clamped = norm.clamp(0.0, 1.0);
+            match param_id {{
+                0 => {{
+                    setter.begin_set_parameter(&params_for_daw.gain_db);
+                    setter.set_parameter_normalized(&params_for_daw.gain_db, clamped);
+                    setter.end_set_parameter(&params_for_daw.gain_db);
+                }}
+                1 => {{
+                    setter.begin_set_parameter(&params_for_daw.bypass);
+                    setter.set_parameter(&params_for_daw.bypass, clamped >= 0.5);
+                    setter.end_set_parameter(&params_for_daw.bypass);
+                }}
+                _ => {{}}
+            }}
+        }});
+
+        Some(Box::new(
+            WgpuEguiEditor::new(
+                Self::NAME,
+                Arc::clone(&self.editor_state),
+                Arc::clone(&self.param_bank),
+                Arc::clone(&self.meter_bridge),
+                HardwareSkinId::Dark,
+                || {ui_struct},
+            )
+            .with_daw_sync(sync_cb),
+        ))
     }}
 
     fn initialize(
@@ -912,8 +1040,13 @@ impl Plugin for {plugin_struct} {{
         config: &BufferConfig,
         _context: &mut impl InitContext<Self>,
     ) -> bool {{
-        self.engine.prepare(config.sample_rate, config.max_buffer_size as usize);
+        self.engine
+            .initialize(config.sample_rate, config.max_buffer_size as usize);
         true
+    }}
+
+    fn reset(&mut self) {{
+        self.engine.reset();
     }}
 
     fn process(
@@ -922,33 +1055,59 @@ impl Plugin for {plugin_struct} {{
         _aux: &mut AuxiliaryBuffers,
         context: &mut impl ProcessContext<Self>,
     ) -> ProcessStatus {{
-        self.param_bank.take_snapshot(self.engine.param_descriptors(), &mut self.snapshot);
+        let samples = buffer.samples();
+        if samples == 0 {{
+            return ProcessStatus::Normal;
+        }}
+
+        let descriptors = self.engine.param_descriptors();
+        let _ = self
+            .param_bank
+            .sync_snapshot_if_changed(descriptors, &mut self.snapshot);
+
+        let slice = buffer.as_slice();
+        if slice.len() < 2 {{
+            return ProcessStatus::Normal;
+        }}
+
+        let mut in_l = [0.0_f32; 4096];
+        let mut in_r = [0.0_f32; 4096];
+        let frames = samples.min(4096);
+        in_l[..frames].copy_from_slice(&slice[0][..frames]);
+        in_r[..frames].copy_from_slice(&slice[1][..frames]);
+
+        let (first_split, rest_split) = slice.split_at_mut(1);
+        let out_l = &mut first_split[0][..frames];
+        let out_r = &mut rest_split[0][..frames];
+
+        let inputs = [&in_l[..frames], &in_r[..frames]];
+        let mut outputs = [out_l, out_r];
+        let mut midi_out_storage = [None; 8];
+        let mut midi_out = MidiOutputBuffer::new(&mut midi_out_storage);
+
         let t = context.transport();
         let host = HostTransportContext {{
-            tempo_bpm: t.tempo.unwrap_or(120.0),
-            playing: t.playing,
-            sample_pos_samples: t.pos_samples().unwrap_or(0).max(0) as u64,
             sample_rate: t.sample_rate,
-            standalone_mode: STANDALONE_MODE.load(Ordering::Relaxed),
+            tempo_bpm: t.tempo,
+            time_sig_numerator: t.time_sig_numerator.unwrap_or(4) as u16,
+            time_sig_denominator: t.time_sig_denominator.unwrap_or(4) as u16,
+            is_playing: t.playing || STANDALONE_MODE.load(Ordering::Relaxed),
+            is_recording: t.recording,
+            song_position_samples: t.pos_samples(),
             editor_open: self.editor_state.is_open(),
         }};
-        let samples = buffer.samples();
-        let mut ch0 = vec![0.0_f32; samples];
-        let mut ch1 = vec![0.0_f32; samples];
-        if let Some(in0) = buffer.as_slice().first() {{
-            ch0.copy_from_slice(in0);
-        }}
-        if let Some(in1) = buffer.as_slice().get(1) {{
-            ch1.copy_from_slice(in1);
-        }}
-        let in_refs = [&ch0[..], &ch1[..]];
-        let out_slice = buffer.as_slice();
-        if let Some((out0, rest)) = out_slice.split_first_mut() {{
-            if let Some((out1, _)) = rest.split_first_mut() {{
-                let mut out_refs = [&mut out0[..], &mut out1[..]];
-                self.engine.process_block(&in_refs, &mut out_refs, &self.snapshot, &host);
-            }}
-        }}
+
+        let _ = self.engine.process_block(
+            &inputs,
+            &mut outputs,
+            &[],
+            &mut midi_out,
+            &host,
+            &self.snapshot,
+        );
+
+        let (pk_l, pk_r) = self.engine.capture_telemetry();
+        self.meter_bridge.publish_peaks_rt(pk_l, pk_r);
         ProcessStatus::Normal
     }}
 }}
@@ -963,13 +1122,48 @@ impl ClapPlugin for {plugin_struct} {{
 
 impl Vst3Plugin for {plugin_struct} {{
     const VST3_CLASS_ID: [u8; 16] = [{bytes_fmt}];
-    const VST3_SUBCATEGORIES: &'static [Vst3Subcategory] = &[Vst3Subcategory::Fx];
+    const VST3_SUBCATEGORIES: &'static [Vst3SubCategory] = &[Vst3SubCategory::Fx];
 }}
 
 nih_export_clap!({plugin_struct});
 nih_export_vst3!({plugin_struct});
 
-declare_native_plugin_contract!({engine_struct}, NATIVE_CONTROLS);
+#[cfg(test)]
+mod tests {{
+    use super::*;
+    #[allow(unused_imports)]
+    use base_plugin_core::contract_harness::{{DspImpact, TestSignal}};
+    use base_plugin_core::declare_native_plugin_contract;
+
+    declare_native_plugin_contract!(
+        test_name: test_native_plugin_contract_certification,
+        plugin_name: "{plugin_name}",
+        engine_type: {engine_struct},
+        registered_control_ids: ["slider-gain", "btn-bypass"],
+        controls: [
+            GainSlider => {{
+                param_index: 0,
+                control_id: "slider-gain",
+                proof: DspImpact::AmplifiesRms,
+                stimulus: TestSignal::LinearChirp
+            }},
+            BypassButton => {{
+                param_index: 1,
+                control_id: "btn-bypass",
+                proof: DspImpact::PassThroughEqual,
+                stimulus: TestSignal::LinearChirp
+            }}
+        ],
+        skins: [
+            HardwareSkinId::Minimal,
+            HardwareSkinId::Dark,
+            HardwareSkinId::Retro,
+            HardwareSkinId::Synth70,
+            HardwareSkinId::Gunmetal,
+            HardwareSkinId::Phosphor,
+        ]
+    );
+}}
 "#
     )
 }
@@ -1661,8 +1855,12 @@ mod tests {
         let lib_rs = render_wgpu_egui_lib_rs(&opts, &pascal, &format_vst3_bytes(&vst3_id));
         assert!(lib_rs.contains("declare_native_plugin_contract!"));
         assert!(lib_rs.contains("WgpuEguiEditor::new"));
+        assert!(lib_rs.contains("with_daw_sync"));
+        assert!(lib_rs.contains("db_to_gain"));
+        assert!(lib_rs.contains("ParamScale::Decibels"));
         assert!(lib_rs.contains("HardwareSkinId::Dark"));
         assert!(!lib_rs.contains("base_plugin_webview"));
+        assert!(!lib_rs.contains("vec!["));
 
         let bin_rs = render_wgpu_egui_bin_rs(&slug, &pascal);
         assert!(bin_rs.contains(&format!("{}Plugin", pascal)));
