@@ -2,6 +2,16 @@
 
 Todos los cambios notables en **TEPUI // Gran Sabana Sonic Lab** se documentan automáticamente en este archivo siguiendo [Conventional Commits](https://www.conventionalcommits.org/) y [Semantic Versioning](https://semver.org/).
 
+## [1.28.2](https://github.com/davidcastilloc/tepui-vst/compare/v1.28.1...v1.28.2) (2026-12-04)
+
+### Correcciones de Errores (Bug Fixes)
+
+* **xtask:** prevent webview scaffold CLAP/VST3 ID collisions, bump create-pull-request to v8, and update v2 docs ([0828efc](https://github.com/davidcastilloc/tepui-vst/commit/0828efc1daf9e802d8890ad6dd8dfc689c9f853e))
+
+# Changelog
+
+Todos los cambios notables en **TEPUI // Gran Sabana Sonic Lab** se documentan automáticamente en este archivo siguiendo [Conventional Commits](https://www.conventionalcommits.org/) y [Semantic Versioning](https://semver.org/).
+
 ## [1.28.1](https://github.com/davidcastilloc/tepui-vst/compare/v1.28.0...v1.28.1) (2026-12-04)
 
 ### Correcciones de Errores (Bug Fixes)
