@@ -11,6 +11,7 @@ use std::borrow::Cow;
 use std::num::{NonZeroIsize, NonZeroU32};
 use std::path::PathBuf;
 use std::ptr::NonNull;
+#[cfg(windows)]
 use std::sync::atomic::AtomicU32;
 use std::sync::Arc;
 
