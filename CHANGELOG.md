@@ -2,6 +2,16 @@
 
 Todos los cambios notables en **TEPUI // Gran Sabana Sonic Lab** se documentan automáticamente en este archivo siguiendo [Conventional Commits](https://www.conventionalcommits.org/) y [Semantic Versioning](https://semver.org/).
 
+## [1.27.0](https://github.com/davidcastilloc/tepui-vst/compare/v1.26.0...v1.27.0) (2026-12-04)
+
+### Nuevas Funcionalidades (Features)
+
+* **sdk:** sync Open Audio Stack v2 (base_plugin_wgpu_egui, base_plugin_dnd, native GATE-04 contract, multi-UI xtask) ([9e897b4](https://github.com/davidcastilloc/tepui-vst/commit/9e897b456102678ba6c1b1e31fe8536b2534cb21))
+
+# Changelog
+
+Todos los cambios notables en **TEPUI // Gran Sabana Sonic Lab** se documentan automáticamente en este archivo siguiendo [Conventional Commits](https://www.conventionalcommits.org/) y [Semantic Versioning](https://semver.org/).
+
 ## [1.26.0](https://github.com/davidcastilloc/tepui-vst/compare/v1.25.0...v1.26.0) (2026-11-20)
 
 ### Nuevas Funcionalidades (Features)
