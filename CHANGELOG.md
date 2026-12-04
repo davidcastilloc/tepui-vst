@@ -2,6 +2,16 @@
 
 Todos los cambios notables en **TEPUI // Gran Sabana Sonic Lab** se documentan automáticamente en este archivo siguiendo [Conventional Commits](https://www.conventionalcommits.org/) y [Semantic Versioning](https://semver.org/).
 
+## [1.28.3](https://github.com/davidcastilloc/tepui-vst/compare/v1.28.2...v1.28.3) (2026-12-04)
+
+### Correcciones de Errores (Bug Fixes)
+
+* **webview:** gate AtomicU32 import with cfg(windows) for macOS/Linux clippy -D warnings ([b15ec26](https://github.com/davidcastilloc/tepui-vst/commit/b15ec26c393b1524750752511040f2a337303dbb))
+
+# Changelog
+
+Todos los cambios notables en **TEPUI // Gran Sabana Sonic Lab** se documentan automáticamente en este archivo siguiendo [Conventional Commits](https://www.conventionalcommits.org/) y [Semantic Versioning](https://semver.org/).
+
 ## [1.28.2](https://github.com/davidcastilloc/tepui-vst/compare/v1.28.1...v1.28.2) (2026-12-04)
 
 ### Correcciones de Errores (Bug Fixes)
