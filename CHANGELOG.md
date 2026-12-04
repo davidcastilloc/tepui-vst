@@ -2,6 +2,16 @@
 
 Todos los cambios notables en **TEPUI // Gran Sabana Sonic Lab** se documentan automáticamente en este archivo siguiendo [Conventional Commits](https://www.conventionalcommits.org/) y [Semantic Versioning](https://semver.org/).
 
+## [1.28.1](https://github.com/davidcastilloc/tepui-vst/compare/v1.28.0...v1.28.1) (2026-12-04)
+
+### Correcciones de Errores (Bug Fixes)
+
+* **xtask:** make --ui wgpu-egui scaffold compile zero-alloc GOLD and update llms-full.txt to v2 ([88a58ff](https://github.com/davidcastilloc/tepui-vst/commit/88a58ff6421b468fb466ee94902629c8db84cd5b))
+
+# Changelog
+
+Todos los cambios notables en **TEPUI // Gran Sabana Sonic Lab** se documentan automáticamente en este archivo siguiendo [Conventional Commits](https://www.conventionalcommits.org/) y [Semantic Versioning](https://semver.org/).
+
 ## [1.28.0](https://github.com/davidcastilloc/tepui-vst/compare/v1.27.0...v1.28.0) (2026-12-04)
 
 ### Nuevas Funcionalidades (Features)
