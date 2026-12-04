@@ -9,7 +9,10 @@
 
 pub mod reference_engines;
 
+use std::collections::VecDeque;
+use std::path::Path;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::Mutex;
 
 pub use dsp_core::{OnePoleSmoother, SeqLockArray, SpscRingBuffer};
 use serde::{Deserialize, Serialize};
@@ -41,6 +44,7 @@ pub struct HostTransportContext {
     pub is_playing: bool,
     pub is_recording: bool,
     pub song_position_samples: Option<i64>,
+    pub editor_open: bool,
 }
 
 impl Default for HostTransportContext {
@@ -53,8 +57,331 @@ impl Default for HostTransportContext {
             is_playing: true,
             is_recording: false,
             song_position_samples: Some(0),
+            editor_open: false,
         }
     }
+}
+
+/// Puente atómico libre de contrapresión (zero-backpressure) para empujar telemetría a 60 FPS hacia la GUI.
+pub struct AtomicMeterBridge {
+    peak_l: AtomicU32,
+    peak_r: AtomicU32,
+    gr_db: AtomicU32,
+}
+
+impl Default for AtomicMeterBridge {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl AtomicMeterBridge {
+    /// Crea un nuevo puente de medidores atómicos.
+    pub fn new() -> Self {
+        Self {
+            peak_l: AtomicU32::new(0.0_f32.to_bits()),
+            peak_r: AtomicU32::new(0.0_f32.to_bits()),
+            gr_db: AtomicU32::new(0.0_f32.to_bits()),
+        }
+    }
+
+    /// Publica picos estéreo desde el hilo de audio en $O(1)$ (`Ordering::Relaxed`).
+    #[inline(always)]
+    pub fn publish_peaks_rt(&self, peak_l: f32, peak_r: f32) {
+        self.peak_l
+            .store(peak_l.abs().to_bits(), Ordering::Relaxed);
+        self.peak_r
+            .store(peak_r.abs().to_bits(), Ordering::Relaxed);
+    }
+
+    /// Publica picos estéreo y reducción de ganancia (dB) desde el hilo de audio en $O(1)$.
+    #[inline(always)]
+    pub fn publish_dynamics_rt(&self, peak_l: f32, peak_r: f32, gain_reduction_db: f32) {
+        self.peak_l
+            .store(peak_l.abs().to_bits(), Ordering::Relaxed);
+        self.peak_r
+            .store(peak_r.abs().to_bits(), Ordering::Relaxed);
+        self.gr_db
+            .store(gain_reduction_db.to_bits(), Ordering::Relaxed);
+    }
+
+    /// Lee `(peak_l, peak_r, gain_reduction_db)` de forma atómica.
+    #[inline(always)]
+    pub fn read_snapshot(&self) -> (f32, f32, f32) {
+        (
+            f32::from_bits(self.peak_l.load(Ordering::Relaxed)),
+            f32::from_bits(self.peak_r.load(Ordering::Relaxed)),
+            f32::from_bits(self.gr_db.load(Ordering::Relaxed)),
+        )
+    }
+
+    /// Genera la expresión JavaScript compacta para evaluación directa a 60 FPS en hosts WebView.
+    pub fn format_js_push_frame(&self) -> String {
+        let (l, r, _gr) = self.read_snapshot();
+        format!(
+            "if(window.__onMeterFrame){{window.__onMeterFrame({:.5},{:.5});}}",
+            l, r
+        )
+    }
+}
+
+/// Paleta cromática compartida para renderers WebView y nativos (`wgpu`/`egui`/`softbuffer`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SkinPalette {
+    pub bg_primary: [u8; 3],
+    pub bg_panel: [u8; 3],
+    pub bg_recessed: [u8; 3],
+    pub border_hairline: [u8; 3],
+    pub text_primary: [u8; 3],
+    pub text_muted: [u8; 3],
+    pub accent_primary: [u8; 3],
+    pub accent_secondary: [u8; 3],
+    pub meter_ok: [u8; 3],
+    pub meter_warn: [u8; 3],
+    pub meter_clip: [u8; 3],
+    pub is_light: bool,
+}
+
+/// Los 6 Hardware Skins oficiales del ecosistema Open Audio Stack.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum HardwareSkinId {
+    Minimal,
+    #[default]
+    Dark,
+    Retro,
+    Synth70,
+    Gunmetal,
+    Phosphor,
+}
+
+impl HardwareSkinId {
+    pub const ALL: [HardwareSkinId; 6] = [
+        HardwareSkinId::Minimal,
+        HardwareSkinId::Dark,
+        HardwareSkinId::Retro,
+        HardwareSkinId::Synth70,
+        HardwareSkinId::Gunmetal,
+        HardwareSkinId::Phosphor,
+    ];
+
+    pub const fn as_id(&self) -> &'static str {
+        match self {
+            HardwareSkinId::Minimal => "minimal",
+            HardwareSkinId::Dark => "dark",
+            HardwareSkinId::Retro => "retro",
+            HardwareSkinId::Synth70 => "synth70",
+            HardwareSkinId::Gunmetal => "gunmetal",
+            HardwareSkinId::Phosphor => "phosphor",
+        }
+    }
+
+    pub fn from_id(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "minimal" => Some(HardwareSkinId::Minimal),
+            "dark" => Some(HardwareSkinId::Dark),
+            "retro" => Some(HardwareSkinId::Retro),
+            "synth70" => Some(HardwareSkinId::Synth70),
+            "gunmetal" => Some(HardwareSkinId::Gunmetal),
+            "phosphor" => Some(HardwareSkinId::Phosphor),
+            _ => None,
+        }
+    }
+
+    pub const fn palette(&self) -> SkinPalette {
+        match self {
+            HardwareSkinId::Minimal => SkinPalette {
+                bg_primary: [0xf4, 0xf4, 0xf2],
+                bg_panel: [0xff, 0xff, 0xff],
+                bg_recessed: [0xea, 0xe9, 0xe4],
+                border_hairline: [0xd0, 0xcf, 0xc9],
+                text_primary: [0x14, 0x14, 0x13],
+                text_muted: [0x66, 0x65, 0x60],
+                accent_primary: [0xff, 0x4f, 0x00],
+                accent_secondary: [0xd9, 0x82, 0x2b],
+                meter_ok: [0x1b, 0x8a, 0x4b],
+                meter_warn: [0xd9, 0x82, 0x2b],
+                meter_clip: [0xd9, 0x2b, 0x2b],
+                is_light: true,
+            },
+            HardwareSkinId::Dark => SkinPalette {
+                bg_primary: [0x12, 0x13, 0x16],
+                bg_panel: [0x18, 0x1a, 0x1f],
+                bg_recessed: [0x0d, 0x0e, 0x11],
+                border_hairline: [0x2a, 0x2d, 0x35],
+                text_primary: [0xec, 0xee, 0xf2],
+                text_muted: [0x8a, 0x90, 0x9e],
+                accent_primary: [0x2e, 0xe5, 0x9d],
+                accent_secondary: [0xff, 0xb8, 0x4d],
+                meter_ok: [0x2e, 0xe5, 0x9d],
+                meter_warn: [0xff, 0xb8, 0x4d],
+                meter_clip: [0xef, 0x44, 0x44],
+                is_light: false,
+            },
+            HardwareSkinId::Retro => SkinPalette {
+                bg_primary: [0xd9, 0xd2, 0xc5],
+                bg_panel: [0xe4, 0xde, 0xd2],
+                bg_recessed: [0xc7, 0xbf, 0xb0],
+                border_hairline: [0x9e, 0x96, 0x87],
+                text_primary: [0x23, 0x20, 0x1b],
+                text_muted: [0x61, 0x5b, 0x50],
+                accent_primary: [0xc8, 0x4b, 0x31],
+                accent_secondary: [0x9a, 0x5b, 0x13],
+                meter_ok: [0x1b, 0x8a, 0x4b],
+                meter_warn: [0xd9, 0x82, 0x2b],
+                meter_clip: [0xd9, 0x2b, 0x2b],
+                is_light: true,
+            },
+            HardwareSkinId::Synth70 => SkinPalette {
+                bg_primary: [0x1b, 0x19, 0x17],
+                bg_panel: [0x24, 0x21, 0x1e],
+                bg_recessed: [0x12, 0x10, 0x0e],
+                border_hairline: [0x3d, 0x36, 0x30],
+                text_primary: [0xf5, 0xeb, 0xd6],
+                text_muted: [0xa3, 0x96, 0x81],
+                accent_primary: [0xe0, 0x9f, 0x3e],
+                accent_secondary: [0xf9, 0x73, 0x16],
+                meter_ok: [0x2e, 0xe5, 0x9d],
+                meter_warn: [0xe0, 0x9f, 0x3e],
+                meter_clip: [0xef, 0x44, 0x44],
+                is_light: false,
+            },
+            HardwareSkinId::Gunmetal => SkinPalette {
+                bg_primary: [0x1c, 0x20, 0x26],
+                bg_panel: [0x23, 0x28, 0x30],
+                bg_recessed: [0x14, 0x17, 0x1c],
+                border_hairline: [0x36, 0x3e, 0x4a],
+                text_primary: [0xe2, 0xe8, 0xf0],
+                text_muted: [0x94, 0xa3, 0xb8],
+                accent_primary: [0x38, 0xbd, 0xf8],
+                accent_secondary: [0xfb, 0xbf, 0x24],
+                meter_ok: [0x22, 0xc5, 0x5e],
+                meter_warn: [0xfb, 0xbf, 0x24],
+                meter_clip: [0xef, 0x44, 0x44],
+                is_light: false,
+            },
+            HardwareSkinId::Phosphor => SkinPalette {
+                bg_primary: [0x07, 0x12, 0x0b],
+                bg_panel: [0x0b, 0x1b, 0x11],
+                bg_recessed: [0x04, 0x0b, 0x06],
+                border_hairline: [0x17, 0x3b, 0x24],
+                text_primary: [0x4a, 0xde, 0x80],
+                text_muted: [0x22, 0xc5, 0x5e],
+                accent_primary: [0x4a, 0xde, 0x80],
+                accent_secondary: [0xa3, 0xe6, 0x35],
+                meter_ok: [0x4a, 0xde, 0x80],
+                meter_warn: [0xa3, 0xe6, 0x35],
+                meter_clip: [0xef, 0x44, 0x44],
+                is_light: false,
+            },
+        }
+    }
+}
+
+/// Preferencias ligeras de interfaz persistibles atómicamente en disco entre instancias.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UiPreferences {
+    pub skin: HardwareSkinId,
+    pub width: u32,
+    pub height: u32,
+    pub compact_mode: bool,
+}
+
+impl UiPreferences {
+    pub fn load_or_default(path: &Path, default_width: u32, default_height: u32) -> Self {
+        let fallback = Self {
+            skin: HardwareSkinId::Dark,
+            width: default_width,
+            height: default_height,
+            compact_mode: false,
+        };
+        let Ok(raw) = std::fs::read_to_string(path) else {
+            return fallback;
+        };
+        serde_json::from_str(&raw).unwrap_or(fallback)
+    }
+
+    pub fn save_atomic(&self, path: &Path) -> Result<(), String> {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)
+                .map_err(|e| format!("Failed to create UI prefs directory: {e}"))?;
+        }
+        let stem = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("ui_prefs");
+        let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("json");
+        let tmp_path = path.with_file_name(format!("{stem}.tmp.{ext}"));
+        let json = serde_json::to_string_pretty(self)
+            .map_err(|e| format!("Failed to serialize UI prefs: {e}"))?;
+        if let Err(err) = std::fs::write(&tmp_path, json) {
+            let _ = std::fs::remove_file(&tmp_path);
+            return Err(format!("Failed writing temp UI prefs: {err}"));
+        }
+        std::fs::rename(&tmp_path, path).map_err(|e| {
+            let _ = std::fs::remove_file(&tmp_path);
+            format!("Failed renaming temp UI prefs: {e}")
+        })
+    }
+}
+
+/// Evento genérico asíncrono emitido por un worker hacia la interfaz (fuera del hilo de audio).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CustomEvent {
+    pub name: String,
+    pub payload_json: String,
+}
+
+/// Cola acotada y segura entre hilos worker y la GUI (prohibida en el hilo de audio RT).
+pub struct CustomEventQueue {
+    capacity: usize,
+    queue: Mutex<VecDeque<CustomEvent>>,
+}
+
+impl CustomEventQueue {
+    pub fn new(capacity: usize) -> Self {
+        let cap = capacity.max(1);
+        Self {
+            capacity: cap,
+            queue: Mutex::new(VecDeque::with_capacity(cap)),
+        }
+    }
+
+    pub fn push(&self, name: impl Into<String>, payload_json: impl Into<String>) {
+        if let Ok(mut guard) = self.queue.lock() {
+            while guard.len() >= self.capacity {
+                guard.pop_front();
+            }
+            guard.push_back(CustomEvent {
+                name: name.into(),
+                payload_json: payload_json.into(),
+            });
+        }
+    }
+
+    pub fn drain_all(&self) -> Vec<CustomEvent> {
+        let Ok(mut guard) = self.queue.lock() else {
+            return Vec::new();
+        };
+        guard.drain(..).collect()
+    }
+}
+
+/// Estado estándar para botones de exportación/arrastre que pre-renderizan archivos en segundo plano.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(tag = "state", rename_all = "lowercase")]
+pub enum DragReadyState {
+    #[default]
+    Idle,
+    Preparing {
+        label: String,
+    },
+    Ready {
+        paths: Vec<String>,
+    },
+    Error {
+        message: String,
+    },
 }
 
 /// Evento MIDI con desplazamiento exacto de muestra dentro del bloque actual (sample-accurate).
@@ -657,6 +984,65 @@ pub mod contract_harness {
         verify_dsp_mathematical_impact(&mut engine, controls, 48_000.0);
     }
 
+    /// Descriptor de control para editores nativos (`wgpu`/`egui`/`softbuffer`) sin DOM HTML.
+    #[derive(Debug, Clone)]
+    pub struct NativeControlSpec {
+        pub name: &'static str,
+        pub param_index: u16,
+        pub control_id: &'static str,
+        pub expected_impact: DspImpact,
+        pub stimulus: TestSignal,
+    }
+
+    /// Verifica que cada control declarado está registrado en la superficie UI nativa.
+    pub fn verify_native_control_coverage(
+        registered_control_ids: &[&str],
+        controls: &[NativeControlSpec],
+    ) {
+        for control in controls {
+            assert!(
+                registered_control_ids.contains(&control.control_id),
+                "Error Contractual Gate 4 Nativo: El control {} ('{}') no está registrado en la UI nativa",
+                control.name,
+                control.control_id
+            );
+        }
+    }
+
+    /// Verifica cobertura completa de los 6 Hardware Skins oficiales en plugins nativos.
+    pub fn verify_native_skin_coverage(skins: &[HardwareSkinId]) {
+        for expected in HardwareSkinId::ALL {
+            assert!(
+                skins.contains(&expected),
+                "Error Contractual Gate 4 Nativo: Falta el HardwareSkinId {:?}",
+                expected
+            );
+        }
+    }
+
+    /// Ejecuta validación integral nativa (cobertura de controles, 6 skins e impacto matemático DSP).
+    pub fn verify_native_universal_contract<E: DspEngine + Default>(
+        registered_control_ids: &[&str],
+        controls: &[NativeControlSpec],
+        skins: &[HardwareSkinId],
+    ) {
+        verify_native_control_coverage(registered_control_ids, controls);
+        verify_native_skin_coverage(skins);
+        let mapped: Vec<DeclaredControl> = controls
+            .iter()
+            .map(|c| DeclaredControl {
+                name: c.name,
+                param_index: c.param_index,
+                dom_id: c.control_id,
+                ipc_cmd: "EditorHostBridge::set_param",
+                expected_impact: c.expected_impact,
+                stimulus: c.stimulus,
+            })
+            .collect();
+        let mut engine = E::default();
+        verify_dsp_mathematical_impact(&mut engine, &mapped, 48_000.0);
+    }
+
     /// Calcula el valor RMS de un bloque de muestras.
     pub fn calculate_rms(samples: &[f32]) -> f32 {
         if samples.is_empty() {
@@ -720,6 +1106,57 @@ macro_rules! declare_plugin_contract {
                 &declared_skins,
                 $html_src,
                 $css_src,
+            );
+        }
+    };
+}
+
+/// Macro declarativa para certificar el contrato UI↔DSP (`GATE-04`) de plugins con editor nativo Rust.
+#[macro_export]
+macro_rules! declare_native_plugin_contract {
+    (
+        test_name: $test_fn:ident,
+        plugin_name: $name:expr,
+        engine_type: $engine_ty:ty,
+        registered_control_ids: [ $($reg_id:expr),* $(,)? ],
+        controls: [
+            $(
+                $control_ident:ident => {
+                    param_index: $index:expr,
+                    control_id: $control_id:expr,
+                    proof: $proof_type:expr
+                    $(, stimulus: $stimulus:expr)?
+                    $(,)?
+                }
+            ),* $(,)?
+        ],
+        skins: [ $($skin_id:expr),* $(,)? ]
+    ) => {
+        #[test]
+        fn $test_fn() {
+            use $crate::contract_harness::*;
+            let registered = vec![ $($reg_id),* ];
+            let declared_controls = vec![
+                $(
+                    NativeControlSpec {
+                        name: stringify!($control_ident),
+                        param_index: $index,
+                        control_id: $control_id,
+                        expected_impact: $proof_type,
+                        stimulus: {
+                            #[allow(unused_mut, unused_assignments)]
+                            let mut s = TestSignal::LinearChirp;
+                            $(s = $stimulus;)?
+                            s
+                        },
+                    },
+                )*
+            ];
+            let declared_skins = vec![ $($skin_id),* ];
+            verify_native_universal_contract::<$engine_ty>(
+                &registered,
+                &declared_controls,
+                &declared_skins,
             );
         }
     };

@@ -11,9 +11,10 @@ use std::borrow::Cow;
 use std::num::{NonZeroIsize, NonZeroU32};
 use std::path::PathBuf;
 use std::ptr::NonNull;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::AtomicU32;
 use std::sync::Arc;
 
+pub use base_plugin_core::AtomicMeterBridge;
 use base_plugin_core::{AtomicParamBank, ParamIndex, MAX_PLUGIN_PARAMS};
 use nih_plug::prelude::{Editor, GuiContext, ParentWindowHandle};
 use raw_window_handle_06::{
@@ -80,6 +81,11 @@ pub enum HostToGuiEvent {
     },
     /// Confirmación de carga de preset.
     PresetLoaded { preset_id: String, success: bool },
+    /// Evento asíncrono genérico para plugins híbridos con workers en segundo plano.
+    CustomEvent {
+        name: String,
+        payload: serde_json::Value,
+    },
 }
 
 /// Trait para que plugins derivados registren comandos IPC propios sin modificar `base_plugin_webview`.
@@ -120,69 +126,6 @@ pub fn resolve_isolated_webview_profile_dir(vendor_name: &str, plugin_name: &str
         .join(sanitize(vendor_name))
         .join(sanitize(plugin_name))
         .join(format!("WebViewProfile_{}", sanitize(&host_exe)))
-}
-
-/// Puente atómico libre de contrapresión (zero-backpressure) para empujar telemetría a 60 FPS hacia el WebView.
-pub struct AtomicMeterBridge {
-    peak_l: AtomicU32,
-    peak_r: AtomicU32,
-    gr_db: AtomicU32,
-}
-
-impl Default for AtomicMeterBridge {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl AtomicMeterBridge {
-    /// Crea un nuevo puente de medidores atómicos.
-    pub fn new() -> Self {
-        Self {
-            peak_l: AtomicU32::new(0.0_f32.to_bits()),
-            peak_r: AtomicU32::new(0.0_f32.to_bits()),
-            gr_db: AtomicU32::new(0.0_f32.to_bits()),
-        }
-    }
-
-    /// Publica picos estéreo desde el hilo de audio en $O(1)$ (`Ordering::Relaxed`).
-    #[inline(always)]
-    pub fn publish_peaks_rt(&self, peak_l: f32, peak_r: f32) {
-        self.peak_l
-            .store(peak_l.abs().to_bits(), Ordering::Relaxed);
-        self.peak_r
-            .store(peak_r.abs().to_bits(), Ordering::Relaxed);
-    }
-
-    /// Publica picos estéreo y reducción de ganancia (dB) desde el hilo de audio en $O(1)$.
-    #[inline(always)]
-    pub fn publish_dynamics_rt(&self, peak_l: f32, peak_r: f32, gain_reduction_db: f32) {
-        self.peak_l
-            .store(peak_l.abs().to_bits(), Ordering::Relaxed);
-        self.peak_r
-            .store(peak_r.abs().to_bits(), Ordering::Relaxed);
-        self.gr_db
-            .store(gain_reduction_db.to_bits(), Ordering::Relaxed);
-    }
-
-    /// Lee `(peak_l, peak_r, gain_reduction_db)` de forma atómica.
-    #[inline(always)]
-    pub fn read_snapshot(&self) -> (f32, f32, f32) {
-        (
-            f32::from_bits(self.peak_l.load(Ordering::Relaxed)),
-            f32::from_bits(self.peak_r.load(Ordering::Relaxed)),
-            f32::from_bits(self.gr_db.load(Ordering::Relaxed)),
-        )
-    }
-
-    /// Genera la expresión JavaScript compacta para evaluación directa a 60 FPS sin asignación HTTP.
-    pub fn format_js_push_frame(&self) -> String {
-        let (l, r, _gr) = self.read_snapshot();
-        format!(
-            "if(window.__onMeterFrame){{window.__onMeterFrame({:.5},{:.5});}}",
-            l, r
-        )
-    }
 }
 
 /// Despacha un comando IPC JSON entrante sobre un `AtomicParamBank` y un manejador opcional de extensión.

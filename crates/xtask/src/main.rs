@@ -9,6 +9,8 @@ const UPSTREAM_SDK_CRATE_PATHS: &[&str] = &[
     "crates/dsp_core",
     "crates/base_plugin_core",
     "crates/base_plugin_webview",
+    "crates/base_plugin_wgpu_egui",
+    "crates/base_plugin_dnd",
     "crates/base_plugin_standalone",
     "crates/studio_bus_comp",
 ];
@@ -568,10 +570,25 @@ fn run_install(args: &[String]) -> nih_plug_xtask::Result<()> {
     Ok(())
 }
 
-fn parse_scaffold_args(args: &[String]) -> (String, String, String) {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UiBackend {
+    WebView,
+    WgpuEgui,
+}
+
+#[derive(Debug, Clone)]
+pub struct ScaffoldOptions {
+    pub plugin_name: String,
+    pub vendor_name: String,
+    pub clap_id: String,
+    pub ui_backend: UiBackend,
+}
+
+fn parse_scaffold_args(args: &[String]) -> Result<ScaffoldOptions, String> {
     let mut plugin_name = String::from("MyAudioPlugin");
     let mut vendor_name = String::from("OpenAudioStack");
     let mut clap_id = String::from("org.openaudiostack.myaudioplugin");
+    let mut ui_backend = UiBackend::WebView;
 
     let mut i = 0;
     while i < args.len() {
@@ -588,30 +605,49 @@ fn parse_scaffold_args(args: &[String]) -> (String, String, String) {
                 clap_id = args[i + 1].clone();
                 i += 2;
             }
+            "--ui" if i + 1 < args.len() => {
+                ui_backend = match args[i + 1].as_str() {
+                    "webview" => UiBackend::WebView,
+                    "wgpu-egui" | "wgpu" | "egui" => UiBackend::WgpuEgui,
+                    other => {
+                        return Err(format!(
+                            "Unsupported --ui backend '{other}'. Expected 'webview' or 'wgpu-egui'."
+                        ));
+                    }
+                };
+                i += 2;
+            }
             _ => {
                 i += 1;
             }
         }
     }
-    (plugin_name, vendor_name, clap_id)
+    Ok(ScaffoldOptions {
+        plugin_name,
+        vendor_name,
+        clap_id,
+        ui_backend,
+    })
 }
 
 fn run_init_template(args: &[String]) -> nih_plug_xtask::Result<()> {
-    let (plugin_name, vendor_name, clap_id) = parse_scaffold_args(args);
-    let vst3_id = derive_vst3_class_id_from_clap_id(&clap_id);
+    let opts = parse_scaffold_args(args)
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidInput, e))?;
+    let vst3_id = derive_vst3_class_id_from_clap_id(&opts.clap_id);
     let bytes_fmt = format_vst3_bytes(&vst3_id);
 
     println!("==================================================================");
     println!(" OPEN AUDIO PLUGIN STACK — VST3 / CLAP IDENTITY GENERATOR");
     println!("==================================================================");
-    println!("  Plugin Name   : {}", plugin_name);
-    println!("  Vendor        : {}", vendor_name);
-    println!("  CLAP_ID       : {}", clap_id);
+    println!("  Plugin Name   : {}", opts.plugin_name);
+    println!("  Vendor        : {}", opts.vendor_name);
+    println!("  CLAP_ID       : {}", opts.clap_id);
+    println!("  UI Backend    : {:?}", opts.ui_backend);
     println!("  VST3_CLASS_ID : [{}]", bytes_fmt);
     println!("------------------------------------------------------------------");
-    println!("  const NAME: &'static str = \"{}\";", plugin_name);
-    println!("  const VENDOR: &'static str = \"{}\";", vendor_name);
-    println!("  const CLAP_ID: &'static str = \"{}\";", clap_id);
+    println!("  const NAME: &'static str = \"{}\";", opts.plugin_name);
+    println!("  const VENDOR: &'static str = \"{}\";", opts.vendor_name);
+    println!("  const CLAP_ID: &'static str = \"{}\";", opts.clap_id);
     println!("  const VST3_CLASS_ID: [u8; 16] = [{}];", bytes_fmt);
     println!("==================================================================");
     Ok(())
@@ -647,9 +683,329 @@ fn sanitize_bundle_filename(input: &str) -> String {
     }
 }
 
+pub fn to_pascal_case(input: &str) -> String {
+    let mut out = String::new();
+    let mut cap_next = true;
+    for ch in input.chars() {
+        if ch.is_ascii_alphanumeric() {
+            if cap_next {
+                out.push(ch.to_ascii_uppercase());
+                cap_next = false;
+            } else {
+                out.push(ch);
+            }
+        } else {
+            cap_next = true;
+        }
+    }
+    if out.is_empty() {
+        String::from("AudioPlugin")
+    } else {
+        out
+    }
+}
+
+pub fn render_wgpu_egui_cargo_toml(slug: &str, plugin_name: &str) -> String {
+    format!(
+        r#"[package]
+name = "{slug}"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "{plugin_name} — Native wgpu/egui VST3/CLAP/Standalone plugin built on Open Audio Stack v2"
+default-run = "{slug}_app"
+
+[lib]
+crate-type = ["cdylib", "lib"]
+
+[[bin]]
+name = "{slug}_app"
+path = "src/bin/{slug}_app.rs"
+
+[dependencies]
+dsp_core = {{ path = "../dsp_core" }}
+base_plugin_core = {{ path = "../base_plugin_core" }}
+base_plugin_wgpu_egui = {{ path = "../base_plugin_wgpu_egui" }}
+base_plugin_dnd = {{ path = "../base_plugin_dnd" }}
+base_plugin_standalone = {{ path = "../base_plugin_standalone" }}
+egui = "0.32.3"
+nih_plug = {{ git = "https://github.com/robbert-vdh/nih-plug.git", features = ["assert_process_allocs", "standalone"] }}
+"#
+    )
+}
+
+pub fn render_wgpu_egui_lib_rs(opts: &ScaffoldOptions, pascal: &str, bytes_fmt: &str) -> String {
+    let plugin_struct = format!("{}Plugin", pascal);
+    let params_struct = format!("{}Params", pascal);
+    let engine_struct = format!("{}Engine", pascal);
+    let ui_struct = format!("{}Ui", pascal);
+    let plugin_name = &opts.plugin_name;
+    let vendor_name = &opts.vendor_name;
+    let clap_id = &opts.clap_id;
+    format!(
+        r#"use std::num::NonZeroU32;
+use std::sync::atomic::{{AtomicBool, Ordering}};
+use std::sync::Arc;
+
+use base_plugin_core::{{
+    declare_native_plugin_contract, AtomicMeterBridge, AtomicParamBank, DspEngine,
+    HardwareSkinId, HostTransportContext, LiveParamSnapshot, NativeControlSpec, ParamDescriptor,
+    ParamIndex, ParamUnit, MAX_PLUGIN_PARAMS,
+}};
+use base_plugin_wgpu_egui::{{
+    skins, EditorHostBridge, WgpuEguiApp, WgpuEguiEditor, WgpuEguiEditorState,
+}};
+use dsp_core::db_to_linear;
+use nih_plug::prelude::*;
+
+static STANDALONE_MODE: AtomicBool = AtomicBool::new(false);
+
+pub fn set_standalone_mode(enabled: bool) {{
+    STANDALONE_MODE.store(enabled, Ordering::Relaxed);
+}}
+
+const PARAMS_DESC: &[ParamDescriptor] = &[ParamDescriptor {{
+    id: 0,
+    name: "Output Gain",
+    min_value: -24.0,
+    max_value: 12.0,
+    default_value: 0.0,
+    unit: ParamUnit::Decibels,
+}}];
+
+const NATIVE_CONTROLS: &[NativeControlSpec] = &[NativeControlSpec {{
+    param_id: 0,
+    label: "GAIN",
+}}];
+
+pub struct {engine_struct} {{
+    sample_rate: f32,
+}}
+
+impl Default for {engine_struct} {{
+    fn default() -> Self {{
+        Self {{ sample_rate: 48_000.0 }}
+    }}
+}}
+
+impl DspEngine for {engine_struct} {{
+    fn name(&self) -> &'static str {{ "{plugin_name}" }}
+    fn vendor(&self) -> &'static str {{ "{vendor_name}" }}
+    fn version(&self) -> &'static str {{ env!("CARGO_PKG_VERSION") }}
+    fn param_descriptors(&self) -> &'static [ParamDescriptor] {{ PARAMS_DESC }}
+
+    fn prepare(&mut self, sample_rate: f32, _max_block_size: usize) {{
+        self.sample_rate = sample_rate.max(8_000.0);
+    }}
+
+    fn reset(&mut self) {{}}
+
+    fn process_block(
+        &mut self,
+        inputs: &[&[f32]],
+        outputs: &mut [&mut [f32]],
+        params: &LiveParamSnapshot,
+        _transport: &HostTransportContext,
+    ) {{
+        let gain = db_to_linear(params.get_plain(0, PARAMS_DESC[0].default_value));
+        let frames = outputs.iter().map(|c| c.len()).min().unwrap_or(0);
+        for ch in 0..outputs.len() {{
+            let src = inputs.get(ch).copied();
+            for i in 0..frames {{
+                let s = src.and_then(|c| c.get(i).copied()).unwrap_or(0.0);
+                outputs[ch][i] = s * gain;
+            }}
+        }}
+    }}
+}}
+
+#[derive(Params)]
+pub struct {params_struct} {{
+    #[id = "out_gain"]
+    pub gain_db: FloatParam,
+}}
+
+impl Default for {params_struct} {{
+    fn default() -> Self {{
+        Self {{
+            gain_db: FloatParam::new("Output Gain", 0.0, FloatRange::Linear {{ min: -24.0, max: 12.0 }})
+                .with_unit(" dB"),
+        }}
+    }}
+}}
+
+struct {ui_struct};
+
+impl WgpuEguiApp for {ui_struct} {{
+    fn ui(&mut self, ctx: &egui::Context, host: &mut EditorHostBridge<'_>) {{
+        let pal = host.skin().palette();
+        egui::CentralPanel::default().show(ctx, |ui| {{
+            ui.heading(egui::RichText::new("{plugin_name}").color(skins::to_color32(pal.accent_primary)));
+            ui.label(format!("Peak L/R: {{:.2}}", host.meter_bridge.peak_l()));
+            let mut norm = host.param_bank.load_normalized(0);
+            if ui.add(egui::Slider::new(&mut norm, 0.0_f32..=1.0_f32).text("Gain")).changed() {{
+                host.set_param(0, norm);
+            }}
+        }});
+    }}
+}}
+
+pub struct {plugin_struct} {{
+    params: Arc<{params_struct}>,
+    param_bank: Arc<AtomicParamBank<MAX_PLUGIN_PARAMS>>,
+    meter_bridge: Arc<AtomicMeterBridge>,
+    editor_state: Arc<WgpuEguiEditorState>,
+    snapshot: LiveParamSnapshot,
+    engine: {engine_struct},
+}}
+
+impl Default for {plugin_struct} {{
+    fn default() -> Self {{
+        let engine = {engine_struct}::default();
+        let descriptors = engine.param_descriptors();
+        let param_bank = Arc::new(AtomicParamBank::from_descriptors(descriptors));
+        let mut snapshot = LiveParamSnapshot::empty();
+        param_bank.take_snapshot(descriptors, &mut snapshot);
+        Self {{
+            params: Arc::new({params_struct}::default()),
+            param_bank,
+            meter_bridge: Arc::new(AtomicMeterBridge::new()),
+            editor_state: WgpuEguiEditorState::from_size(880, 580),
+            snapshot,
+            engine,
+        }}
+    }}
+}}
+
+impl Plugin for {plugin_struct} {{
+    const NAME: &'static str = "{plugin_name}";
+    const VENDOR: &'static str = "{vendor_name}";
+    const URL: &'static str = "https://openaudiostack.org";
+    const EMAIL: &'static str = "dsp@openaudiostack.org";
+    const VERSION: &'static str = env!("CARGO_PKG_VERSION");
+
+    const AUDIO_IO_LAYOUTS: &'static [AudioIOLayout] = &[AudioIOLayout {{
+        main_input_channels: NonZeroU32::new(2),
+        main_output_channels: NonZeroU32::new(2),
+        ..AudioIOLayout::const_default()
+    }}];
+
+    type SysExMessage = ();
+    type BackgroundTask = ();
+
+    fn params(&self) -> Arc<dyn Params> {{ self.params.clone() }}
+
+    fn editor(&mut self, _async_executor: AsyncExecutor<Self>) -> Option<Box<dyn Editor>> {{
+        Some(Box::new(WgpuEguiEditor::new(
+            Self::NAME,
+            Arc::clone(&self.editor_state),
+            Arc::clone(&self.param_bank),
+            Arc::clone(&self.meter_bridge),
+            HardwareSkinId::Dark,
+            || {ui_struct},
+        )))
+    }}
+
+    fn initialize(
+        &mut self,
+        _layout: &AudioIOLayout,
+        config: &BufferConfig,
+        _context: &mut impl InitContext<Self>,
+    ) -> bool {{
+        self.engine.prepare(config.sample_rate, config.max_buffer_size as usize);
+        true
+    }}
+
+    fn process(
+        &mut self,
+        buffer: &mut Buffer,
+        _aux: &mut AuxiliaryBuffers,
+        context: &mut impl ProcessContext<Self>,
+    ) -> ProcessStatus {{
+        self.param_bank.take_snapshot(self.engine.param_descriptors(), &mut self.snapshot);
+        let t = context.transport();
+        let host = HostTransportContext {{
+            tempo_bpm: t.tempo.unwrap_or(120.0),
+            playing: t.playing,
+            sample_pos_samples: t.pos_samples().unwrap_or(0).max(0) as u64,
+            sample_rate: t.sample_rate,
+            standalone_mode: STANDALONE_MODE.load(Ordering::Relaxed),
+            editor_open: self.editor_state.is_open(),
+        }};
+        let samples = buffer.samples();
+        let mut ch0 = vec![0.0_f32; samples];
+        let mut ch1 = vec![0.0_f32; samples];
+        if let Some(in0) = buffer.as_slice().first() {{
+            ch0.copy_from_slice(in0);
+        }}
+        if let Some(in1) = buffer.as_slice().get(1) {{
+            ch1.copy_from_slice(in1);
+        }}
+        let in_refs = [&ch0[..], &ch1[..]];
+        let out_slice = buffer.as_slice();
+        if let Some((out0, rest)) = out_slice.split_first_mut() {{
+            if let Some((out1, _)) = rest.split_first_mut() {{
+                let mut out_refs = [&mut out0[..], &mut out1[..]];
+                self.engine.process_block(&in_refs, &mut out_refs, &self.snapshot, &host);
+            }}
+        }}
+        ProcessStatus::Normal
+    }}
+}}
+
+impl ClapPlugin for {plugin_struct} {{
+    const CLAP_ID: &'static str = "{clap_id}";
+    const CLAP_DESCRIPTION: Option<&'static str> = Some("{plugin_name}");
+    const CLAP_MANUAL_URL: Option<&'static str> = None;
+    const CLAP_SUPPORT_URL: Option<&'static str> = None;
+    const CLAP_FEATURES: &'static [ClapFeature] = &[ClapFeature::AudioEffect, ClapFeature::Stereo];
+}}
+
+impl Vst3Plugin for {plugin_struct} {{
+    const VST3_CLASS_ID: [u8; 16] = [{bytes_fmt}];
+    const VST3_SUBCATEGORIES: &'static [Vst3Subcategory] = &[Vst3Subcategory::Fx];
+}}
+
+nih_export_clap!({plugin_struct});
+nih_export_vst3!({plugin_struct});
+
+declare_native_plugin_contract!({engine_struct}, NATIVE_CONTROLS);
+"#
+    )
+}
+
+pub fn render_wgpu_egui_bin_rs(slug: &str, pascal: &str) -> String {
+    format!(
+        r#"#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use {slug}::{{set_standalone_mode, {pascal}Plugin}};
+
+fn main() {{
+    set_standalone_mode(true);
+    let mut args: Vec<String> = std::env::args().collect();
+    if cfg!(windows) && !args.iter().any(|a| a == "-b" || a == "--backend") {{
+        args.push("-b".to_string());
+        args.push("wasapi".to_string());
+    }}
+    if !args.iter().any(|a| a == "-l" || a == "--audio-layout") {{
+        args.push("-l".to_string());
+        args.push("2".to_string());
+    }}
+    if cfg!(windows) && !args.iter().any(|a| a == "-p" || a == "--period-size") {{
+        args.push("-p".to_string());
+        args.push("1056".to_string());
+    }}
+    nih_plug::wrapper::standalone::nih_export_standalone_with_args::<{pascal}Plugin, _>(args);
+}}
+"#
+    )
+}
+
 fn run_new_plugin(args: &[String]) -> nih_plug_xtask::Result<()> {
-    let (plugin_name, vendor_name, clap_id) = parse_scaffold_args(args);
-    let slug = to_snake_slug(&plugin_name);
+    let opts = parse_scaffold_args(args)
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidInput, e))?;
+    let slug = to_snake_slug(&opts.plugin_name);
+    let pascal = to_pascal_case(&opts.plugin_name);
     let crate_dir = Path::new("crates").join(&slug);
     if crate_dir.exists() {
         println!("[XTASK] El directorio {:?} ya existe.", crate_dir);
@@ -657,28 +1013,35 @@ fn run_new_plugin(args: &[String]) -> nih_plug_xtask::Result<()> {
     }
 
     fs::create_dir_all(crate_dir.join("src").join("bin"))?;
-    let vst3_id = derive_vst3_class_id_from_clap_id(&clap_id);
+    let vst3_id = derive_vst3_class_id_from_clap_id(&opts.clap_id);
     let bytes_fmt = format_vst3_bytes(&vst3_id);
 
-    // Copy studio_bus_comp as the starter template and customize identifiers
-    let ref_lib = fs::read_to_string("crates/studio_bus_comp/src/lib.rs")?;
-    let customized_lib = ref_lib
-        .replace(
-            "const NAME: &'static str = \"Studio VCA Bus Compressor\";",
-            &format!("const NAME: &'static str = \"{}\";", plugin_name),
-        )
-        .replace(
-            "const VENDOR: &'static str = \"Open Audio Plugin Stack\";",
-            &format!("const VENDOR: &'static str = \"{}\";", vendor_name),
-        )
-        .replace(
-            "const CLAP_ID: &'static str = \"org.openaudiostack.studio-bus-comp\";",
-            &format!("const CLAP_ID: &'static str = \"{}\";", clap_id),
-        )
-        .replace("*b\"StBsCmpOpenAudv1\"", &format!("[{}]", bytes_fmt));
+    let (cargo_toml, customized_lib, bin_main) = match opts.ui_backend {
+        UiBackend::WgpuEgui => (
+            render_wgpu_egui_cargo_toml(&slug, &opts.plugin_name),
+            render_wgpu_egui_lib_rs(&opts, &pascal, &bytes_fmt),
+            render_wgpu_egui_bin_rs(&slug, &pascal),
+        ),
+        UiBackend::WebView => {
+            // Copy studio_bus_comp as the starter template and customize identifiers
+            let ref_lib = fs::read_to_string("crates/studio_bus_comp/src/lib.rs")?;
+            let customized_lib = ref_lib
+                .replace(
+                    "const NAME: &'static str = \"Studio VCA Bus Compressor\";",
+                    &format!("const NAME: &'static str = \"{}\";", opts.plugin_name),
+                )
+                .replace(
+                    "const VENDOR: &'static str = \"Open Audio Plugin Stack\";",
+                    &format!("const VENDOR: &'static str = \"{}\";", opts.vendor_name),
+                )
+                .replace(
+                    "const CLAP_ID: &'static str = \"org.openaudiostack.studio-bus-comp\";",
+                    &format!("const CLAP_ID: &'static str = \"{}\";", opts.clap_id),
+                )
+                .replace("*b\"StBsCmpOpenAudv1\"", &format!("[{}]", bytes_fmt));
 
-    let cargo_toml = format!(
-        r#"[package]
+            let cargo_toml = format!(
+                r#"[package]
 name = "{slug}"
 version = "0.1.0"
 edition = "2021"
@@ -701,11 +1064,12 @@ base_plugin_standalone = {{ path = "../base_plugin_standalone" }}
 nih_plug = {{ git = "https://github.com/robbert-vdh/nih-plug.git", features = ["assert_process_allocs", "standalone"] }}
 serde = {{ version = "1.0", features = ["derive"] }}
 serde_json = "1.0"
-"#
-    );
+"#,
+                plugin_name = opts.plugin_name
+            );
 
-    let bin_main = format!(
-        r#"#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+            let bin_main = format!(
+                r#"#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use {slug}::{{set_standalone_mode, StudioBusCompPlugin}};
 
@@ -727,7 +1091,10 @@ fn main() {{
     nih_plug::wrapper::standalone::nih_export_standalone_with_args::<StudioBusCompPlugin, _>(args);
 }}
 "#
-    );
+            );
+            (cargo_toml, customized_lib, bin_main)
+        }
+    };
 
     fs::write(crate_dir.join("Cargo.toml"), cargo_toml)?;
     fs::write(crate_dir.join("src").join("lib.rs"), customized_lib)?;
@@ -755,7 +1122,7 @@ fn main() {{
 
     // Register display bundle name in bundler.toml
     let bundler_path = Path::new("bundler.toml");
-    let bundle_display = sanitize_bundle_filename(&plugin_name);
+    let bundle_display = sanitize_bundle_filename(&opts.plugin_name);
     let section_header = format!("[{}]", slug);
     let existing_bundler = fs::read_to_string(bundler_path).unwrap_or_default();
     if !existing_bundler.contains(&section_header) {
@@ -985,6 +1352,10 @@ mod tests {
             !downstream_manifests.contains(&"crates/base_plugin_webview/Cargo.toml".to_string())
         );
         assert!(
+            !downstream_manifests.contains(&"crates/base_plugin_wgpu_egui/Cargo.toml".to_string())
+        );
+        assert!(!downstream_manifests.contains(&"crates/base_plugin_dnd/Cargo.toml".to_string()));
+        assert!(
             !downstream_manifests.contains(&"crates/base_plugin_standalone/Cargo.toml".to_string())
         );
 
@@ -992,6 +1363,60 @@ mod tests {
             .expect("collect upstream sdk manifests");
         assert!(sdk_manifests.contains(&"crates/dsp_core/Cargo.toml".to_string()));
         assert!(sdk_manifests.contains(&"crates/base_plugin_core/Cargo.toml".to_string()));
+        assert!(sdk_manifests.contains(&"crates/base_plugin_wgpu_egui/Cargo.toml".to_string()));
+        assert!(sdk_manifests.contains(&"crates/base_plugin_dnd/Cargo.toml".to_string()));
+    }
+
+    #[test]
+    fn parses_ui_flag_for_wgpu_egui_and_defaults_to_webview() {
+        let default_args = vec![
+            "--name".to_string(),
+            "MySynth".to_string(),
+            "--vendor".to_string(),
+            "OpenAudio".to_string(),
+            "--id".to_string(),
+            "org.openaudio.mysynth".to_string(),
+        ];
+        let opts_default = parse_scaffold_args(&default_args).expect("default parse succeeds");
+        assert_eq!(opts_default.ui_backend, UiBackend::WebView);
+
+        let wgpu_args = vec![
+            "--name".to_string(),
+            "MySampler".to_string(),
+            "--ui".to_string(),
+            "wgpu-egui".to_string(),
+        ];
+        let opts_wgpu = parse_scaffold_args(&wgpu_args).expect("wgpu-egui parse succeeds");
+        assert_eq!(opts_wgpu.ui_backend, UiBackend::WgpuEgui);
+
+        let bad_args = vec!["--ui".to_string(), "unknown-backend".to_string()];
+        assert!(parse_scaffold_args(&bad_args).is_err());
+    }
+
+    #[test]
+    fn wgpu_egui_scaffold_uses_native_contract_without_webview() {
+        let opts = ScaffoldOptions {
+            plugin_name: "Test Native Synth".to_string(),
+            vendor_name: "OpenAudio".to_string(),
+            clap_id: "org.openaudio.test-native-synth".to_string(),
+            ui_backend: UiBackend::WgpuEgui,
+        };
+        let slug = to_snake_slug(&opts.plugin_name);
+        let pascal = to_pascal_case(&opts.plugin_name);
+        let cargo_toml = render_wgpu_egui_cargo_toml(&slug, &opts.plugin_name);
+        assert!(cargo_toml.contains("base_plugin_wgpu_egui"));
+        assert!(cargo_toml.contains("base_plugin_dnd"));
+        assert!(!cargo_toml.contains("base_plugin_webview"));
+
+        let vst3_id = derive_vst3_class_id_from_clap_id(&opts.clap_id);
+        let lib_rs = render_wgpu_egui_lib_rs(&opts, &pascal, &format_vst3_bytes(&vst3_id));
+        assert!(lib_rs.contains("declare_native_plugin_contract!"));
+        assert!(lib_rs.contains("WgpuEguiEditor::new"));
+        assert!(lib_rs.contains("HardwareSkinId::Dark"));
+        assert!(!lib_rs.contains("base_plugin_webview"));
+
+        let bin_rs = render_wgpu_egui_bin_rs(&slug, &pascal);
+        assert!(bin_rs.contains(&format!("{}Plugin", pascal)));
     }
 
     #[test]

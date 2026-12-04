@@ -699,6 +699,7 @@ impl Plugin for StudioBusCompPlugin {
             is_playing: context.transport().playing,
             is_recording: context.transport().recording,
             song_position_samples: context.transport().pos_samples(),
+            editor_open: true,
         };
 
         let _ = self.engine.process_block(

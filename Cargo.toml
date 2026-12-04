@@ -3,6 +3,8 @@ members = [
     "crates/dsp_core",
     "crates/base_plugin_core",
     "crates/base_plugin_webview",
+    "crates/base_plugin_wgpu_egui",
+    "crates/base_plugin_dnd",
     "crates/base_plugin_standalone",
     "crates/studio_bus_comp",
     "crates/synth_core",
