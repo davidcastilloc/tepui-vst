@@ -729,13 +729,52 @@ fn to_egui_key(k: &keyboard_types::Key) -> Option<egui::Key> {
         Key::Delete => Some(egui::Key::Delete),
         Key::Home => Some(egui::Key::Home),
         Key::End => Some(egui::Key::End),
-        Key::Character(s) => match s.as_str() {
+        Key::Character(s) => match s.to_ascii_lowercase().as_str() {
             " " => Some(egui::Key::Space),
+            "0" => Some(egui::Key::Num0),
             "1" => Some(egui::Key::Num1),
             "2" => Some(egui::Key::Num2),
             "3" => Some(egui::Key::Num3),
             "4" => Some(egui::Key::Num4),
             "5" => Some(egui::Key::Num5),
+            "6" => Some(egui::Key::Num6),
+            "7" => Some(egui::Key::Num7),
+            "8" => Some(egui::Key::Num8),
+            "9" => Some(egui::Key::Num9),
+            "a" => Some(egui::Key::A),
+            "b" => Some(egui::Key::B),
+            "c" => Some(egui::Key::C),
+            "d" => Some(egui::Key::D),
+            "e" => Some(egui::Key::E),
+            "f" => Some(egui::Key::F),
+            "g" => Some(egui::Key::G),
+            "h" => Some(egui::Key::H),
+            "i" => Some(egui::Key::I),
+            "j" => Some(egui::Key::J),
+            "k" => Some(egui::Key::K),
+            "l" => Some(egui::Key::L),
+            "m" => Some(egui::Key::M),
+            "n" => Some(egui::Key::N),
+            "o" => Some(egui::Key::O),
+            "p" => Some(egui::Key::P),
+            "q" => Some(egui::Key::Q),
+            "r" => Some(egui::Key::R),
+            "s" => Some(egui::Key::S),
+            "t" => Some(egui::Key::T),
+            "u" => Some(egui::Key::U),
+            "v" => Some(egui::Key::V),
+            "w" => Some(egui::Key::W),
+            "x" => Some(egui::Key::X),
+            "y" => Some(egui::Key::Y),
+            "z" => Some(egui::Key::Z),
+            "," => Some(egui::Key::Comma),
+            "." => Some(egui::Key::Period),
+            "-" => Some(egui::Key::Minus),
+            "=" => Some(egui::Key::Equals),
+            "[" => Some(egui::Key::OpenBracket),
+            "]" => Some(egui::Key::CloseBracket),
+            ";" => Some(egui::Key::Semicolon),
+            "'" => Some(egui::Key::Quote),
             _ => None,
         },
         _ => None,
@@ -865,5 +904,24 @@ mod tests {
 
         assert!((waveform_ruler::clamp_zoom(0.2) - 1.0).abs() < 1e-5);
         assert!((waveform_ruler::clamp_zoom(64.0) - 32.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn test_to_egui_key_maps_qwerty_letters_digits_and_piano_punctuation() {
+        use keyboard_types::Key;
+        assert_eq!(to_egui_key(&Key::Character("q".into())), Some(egui::Key::Q));
+        assert_eq!(to_egui_key(&Key::Character("Q".into())), Some(egui::Key::Q));
+        assert_eq!(
+            to_egui_key(&Key::Character("0".into())),
+            Some(egui::Key::Num0)
+        );
+        assert_eq!(
+            to_egui_key(&Key::Character(",".into())),
+            Some(egui::Key::Comma)
+        );
+        assert_eq!(
+            to_egui_key(&Key::Character(".".into())),
+            Some(egui::Key::Period)
+        );
     }
 }

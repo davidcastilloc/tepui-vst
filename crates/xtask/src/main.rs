@@ -1239,6 +1239,254 @@ fn run_install_hooks() -> nih_plug_xtask::Result<()> {
     Ok(())
 }
 
+fn has_word_bounded_token(haystack: &str, token: &str) -> bool {
+    let bytes = haystack.as_bytes();
+    let tlen = token.len();
+    let mut start = 0;
+    while let Some(pos) = haystack[start..].find(token) {
+        let idx = start + pos;
+        let left_ok = idx == 0 || !bytes[idx - 1].is_ascii_alphanumeric();
+        let right_idx = idx + tlen;
+        let right_ok = right_idx >= bytes.len() || !bytes[right_idx].is_ascii_alphanumeric();
+        if left_ok && right_ok {
+            return true;
+        }
+        start = idx + 1;
+    }
+    false
+}
+
+pub fn contains_domain_leak(line: &str) -> bool {
+    let lower = line.to_lowercase();
+    const SIMPLE_TOKENS: &[&str] = &[
+        "tepui",
+        "kana",
+        "beat surgeon",
+        "beat_surgeon",
+        "beatsurgeon",
+        "drumsep",
+        "roformer",
+        "muscriptor",
+        "canaima",
+        "joropo",
+        "merengue",
+        "llanera",
+        "bandola",
+        "cumaco",
+        "quitiplas",
+        "furruco",
+        "folklore",
+        "gran sabana",
+        "gran_sabana",
+        "gransabana",
+        "webview2_studio",
+        "cloudlicense",
+        "cloud_license",
+        "default_cf_edge_worker_url",
+    ];
+    if SIMPLE_TOKENS.iter().any(|tok| lower.contains(tok)) {
+        return true;
+    }
+    has_word_bounded_token(&lower, "cuatro")
+}
+
+fn collect_audit_source_files(dir: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<()> {
+    if !dir.exists() {
+        return Ok(());
+    }
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let path = entry.path();
+        if path.is_dir() {
+            let dir_name = path.file_name().and_then(|n| n.to_str());
+            if matches!(dir_name, Some("target") | Some("node_modules") | Some("dist")) {
+                continue;
+            }
+            collect_audit_source_files(&path, out)?;
+        } else if matches!(
+            path.extension().and_then(|e| e.to_str()),
+            Some("rs") | Some("toml") | Some("ts") | Some("tsx")
+        ) {
+            out.push(path);
+        }
+    }
+    Ok(())
+}
+
+fn resolve_plugin_root() -> PathBuf {
+    let cwd = env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    if cwd.join("crates").is_dir() && cwd.join("Cargo.toml").is_file() {
+        return cwd;
+    }
+    if cwd.join("plugin").join("crates").is_dir() {
+        return cwd.join("plugin");
+    }
+    let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    manifest_dir
+        .parent()
+        .and_then(|p| p.parent())
+        .map(Path::to_path_buf)
+        .unwrap_or(cwd)
+}
+
+fn run_cargo_checked(plugin_root: &Path, args: &[&str]) -> nih_plug_xtask::Result<()> {
+    let status = std::process::Command::new("cargo")
+        .current_dir(plugin_root)
+        .args(args)
+        .status()?;
+    if !status.success() {
+        return Err(std::io::Error::other(format!(
+            "Command `cargo {}` failed with status {}",
+            args.join(" "),
+            status
+        ))
+        .into());
+    }
+    Ok(())
+}
+
+fn run_audit_gold() -> nih_plug_xtask::Result<()> {
+    let plugin_root = resolve_plugin_root();
+    println!("==========================================================");
+    println!(" OPEN AUDIO STACK v2 — CROSS-PLATFORM 4-GATE GOLD AUDIT   ");
+    println!("==========================================================");
+
+    // GATE-01: Zero Domain Leaks in shared SDK crates and packages/base-plugin-ui
+    println!("\n[1/4] GATE-01: Zero Domain Leaks in Shared SDK...");
+    let crates_dir = plugin_root.join("crates");
+    let mut scan_files = Vec::new();
+    for entry in fs::read_dir(&crates_dir)? {
+        let entry = entry?;
+        let path = entry.path();
+        if path.is_dir() {
+            let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            if name.starts_with("base_plugin_") || name == "dsp_core" || name == "studio_bus_comp" {
+                collect_audit_source_files(&path, &mut scan_files)?;
+            }
+        }
+    }
+    let ui_bridge_dir = plugin_root.join("packages").join("base-plugin-ui");
+    if ui_bridge_dir.is_dir() {
+        collect_audit_source_files(&ui_bridge_dir, &mut scan_files)?;
+    }
+
+    let mut leaks = Vec::new();
+    for file in scan_files {
+        let text = fs::read_to_string(&file)?;
+        for (line_idx, line) in text.lines().enumerate() {
+            if contains_domain_leak(line) {
+                leaks.push(format!(
+                    "{}:{} -> {}",
+                    file.display(),
+                    line_idx + 1,
+                    line.trim()
+                ));
+            }
+        }
+    }
+    if !leaks.is_empty() {
+        for leak in &leaks {
+            eprintln!("LEAK: {}", leak);
+        }
+        return Err(std::io::Error::other(
+            "GATE-01 FAILED: domain leaks detected in shared SDK infrastructure",
+        )
+        .into());
+    }
+    println!("PASS: Zero domain leaks detected in shared SDK infrastructure.");
+
+    // GATE-02: Real-Time Safety & Zero Audio Allocations
+    println!("\n[2/4] GATE-02: Real-Time Safety & Zero Allocations...");
+    run_cargo_checked(
+        &plugin_root,
+        &["test", "-p", "base_plugin_core", "--features", "assert_process_allocs"],
+    )?;
+    for rt_pkg in ["kana", "kana_fx"] {
+        if crates_dir.join(rt_pkg).join("Cargo.toml").is_file() {
+            run_cargo_checked(
+                &plugin_root,
+                &["test", "-p", rt_pkg, "--features", "assert_process_allocs"],
+            )?;
+        }
+    }
+    println!("PASS: Zero heap allocations confirmed in audio RT paths.");
+
+    // GATE-03: Clean Crate DAG
+    println!("\n[3/4] GATE-03: Crate Boundaries & Clean DAG...");
+    const FORBIDDEN_CORE_DEPS: &[&str] = &[
+        "wry",
+        "wgpu",
+        "egui",
+        "baseview",
+        "base_plugin_webview",
+        "base_plugin_wgpu_egui",
+        "base_plugin_dnd",
+        "kana",
+        "tepui_synth",
+        "plugin_vst",
+        "ai_bridge",
+    ];
+    for core_crate in ["base_plugin_core", "dsp_core"] {
+        let output = std::process::Command::new("cargo")
+            .current_dir(&plugin_root)
+            .args(["tree", "-p", core_crate, "--format", "{lib}"])
+            .output()?;
+        if !output.status.success() {
+            return Err(std::io::Error::other(format!(
+                "GATE-03 FAILED: cargo tree failed for {}",
+                core_crate
+            ))
+            .into());
+        }
+        let tree_text = String::from_utf8_lossy(&output.stdout);
+        for dep in FORBIDDEN_CORE_DEPS {
+            if tree_text.lines().any(|l| has_word_bounded_token(l, dep)) {
+                return Err(std::io::Error::other(format!(
+                    "GATE-03 FAILED: {} contains forbidden dependency `{}`",
+                    core_crate, dep
+                ))
+                .into());
+            }
+        }
+    }
+    println!("PASS: Strict clean DAG verified for base_plugin_core + dsp_core.");
+
+    // GATE-04: Universal Contract Compliance
+    println!("\n[4/4] GATE-04: Universal Contract Compliance...");
+    run_cargo_checked(
+        &plugin_root,
+        &[
+            "test",
+            "-p",
+            "base_plugin_core",
+            "--test",
+            "certification_contract",
+        ],
+    )?;
+    run_cargo_checked(&plugin_root, &["test", "-p", "base_plugin_wgpu_egui"])?;
+    run_cargo_checked(&plugin_root, &["test", "-p", "base_plugin_dnd"])?;
+    run_cargo_checked(&plugin_root, &["test", "-p", "xtask"])?;
+    for pkg in ["studio_bus_comp", "kana", "kana_fx"] {
+        if crates_dir.join(pkg).join("Cargo.toml").is_file() {
+            run_cargo_checked(&plugin_root, &["test", "-p", pkg])?;
+        }
+    }
+    if crates_dir.join("plugin_vst").join("Cargo.toml").is_file() {
+        run_cargo_checked(
+            &plugin_root,
+            &[
+                "test",
+                "-p",
+                "plugin_vst",
+                "test_universal_plugin_contract_certification",
+            ],
+        )?;
+    }
+    println!("PASS: Universal Contract certified.");
+    println!("\nCERTIFICACION EXITOSA: NIVEL ORO (TEMPLATE CERTIFIED GOLD)");
+    Ok(())
+}
+
 fn main() -> nih_plug_xtask::Result<()> {
     if let Some(res) = try_run_self_extracting_mode() {
         return res;
@@ -1246,6 +1494,7 @@ fn main() -> nih_plug_xtask::Result<()> {
 
     let args: Vec<String> = env::args().skip(1).collect();
     match args.first().map(|s| s.as_str()) {
+        Some("audit") => return run_audit_gold(),
         Some("install-hooks") => return run_install_hooks(),
         Some("install") => return run_install(&args[1..]),
         Some("installer") => {
@@ -1467,5 +1716,14 @@ mod tests {
         assert!(pre_push_src.starts_with("#!/usr/bin/env sh"));
         assert!(pre_push_src.contains("cargo test --workspace"));
         assert!(pre_push_src.contains("xtask -- bundle"));
+    }
+
+    #[test]
+    fn test_contains_domain_leak_detects_product_terms_and_ignores_clean_sdk_code() {
+        assert!(contains_domain_leak("const NAME: &str = \"KANA\";"));
+        assert!(contains_domain_leak("use beat_surgeon::foo;"));
+        assert!(contains_domain_leak("const SYNTH: &str = \"TEPUI\";"));
+        assert!(contains_domain_leak("// cuatro venezolano"));
+        assert!(!contains_domain_leak("pub struct WaveformRulerState;"));
     }
 }
