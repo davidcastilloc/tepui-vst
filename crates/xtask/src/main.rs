@@ -1715,6 +1715,7 @@ mod tests {
         let pre_push_src = fs::read_to_string(&pre_push).expect("read pre-push");
         assert!(pre_push_src.starts_with("#!/usr/bin/env sh"));
         assert!(pre_push_src.contains("cargo test --workspace"));
+        assert!(pre_push_src.contains("xtask -- audit"));
         assert!(pre_push_src.contains("xtask -- bundle"));
     }
 

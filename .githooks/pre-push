@@ -7,14 +7,8 @@ cargo clippy --workspace --all-targets --no-deps -- -D warnings
 echo "[GITHOOK pre-push] 2/4 Running full workspace test suite..."
 cargo test --workspace
 
-if [ -f "scripts/audit_plugin_architecture.ps1" ]; then
-    echo "[GITHOOK pre-push] 3/4 Running plugin template architecture audit..."
-    if command -v pwsh >/dev/null 2>&1; then
-        pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/audit_plugin_architecture.ps1
-    elif command -v powershell >/dev/null 2>&1; then
-        powershell -NoProfile -ExecutionPolicy Bypass -File scripts/audit_plugin_architecture.ps1
-    fi
-fi
+echo "[GITHOOK pre-push] 3/4 Running cross-platform 4-Gate GOLD architecture audit..."
+cargo run --package xtask -- audit
 
 if [ -f "bundler.toml" ]; then
     PRIMARY_PKG=$(sed -n 's/^\[\([^].]*\)\][[:space:]]*$/\1/p' bundler.toml | head -n 1)
