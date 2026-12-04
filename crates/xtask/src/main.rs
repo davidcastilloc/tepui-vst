@@ -1195,6 +1195,43 @@ fn main() {{
     )
 }
 
+pub fn render_webview_lib_rs(
+    ref_lib: &str,
+    opts: &ScaffoldOptions,
+    pascal: &str,
+    bytes_fmt: &str,
+) -> String {
+    let mut out = ref_lib
+        .replace(
+            "const NAME: &'static str = \"Studio VCA Bus Compressor\";",
+            &format!("const NAME: &'static str = \"{}\";", opts.plugin_name),
+        )
+        .replace(
+            "const VENDOR: &'static str = \"Open Audio Plugin Stack\";",
+            &format!("const VENDOR: &'static str = \"{}\";", opts.vendor_name),
+        )
+        .replace(
+            "const CLAP_ID: &'static str = \"com.openaudiostack.studiobuscomp\";",
+            &format!("const CLAP_ID: &'static str = \"{}\";", opts.clap_id),
+        )
+        .replace(
+            "const CLAP_ID: &'static str = \"org.openaudiostack.studio-bus-comp\";",
+            &format!("const CLAP_ID: &'static str = \"{}\";", opts.clap_id),
+        )
+        .replace("\"StudioBusCompressor\"", &format!("\"{}\"", pascal));
+
+    const VST3_MARKER: &str = "const VST3_CLASS_ID: [u8; 16] =";
+    if let Some(start) = out.find(VST3_MARKER) {
+        let after_eq = start + VST3_MARKER.len();
+        if let Some(rel_semi) = out[after_eq..].find(';') {
+            let end = after_eq + rel_semi + 1;
+            let replacement = format!("const VST3_CLASS_ID: [u8; 16] = [{}];", bytes_fmt);
+            out.replace_range(start..end, &replacement);
+        }
+    }
+    out
+}
+
 fn run_new_plugin(args: &[String]) -> nih_plug_xtask::Result<()> {
     let opts = parse_scaffold_args(args)
         .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidInput, e))?;
@@ -1219,20 +1256,7 @@ fn run_new_plugin(args: &[String]) -> nih_plug_xtask::Result<()> {
         UiBackend::WebView => {
             // Copy studio_bus_comp as the starter template and customize identifiers
             let ref_lib = fs::read_to_string("crates/studio_bus_comp/src/lib.rs")?;
-            let customized_lib = ref_lib
-                .replace(
-                    "const NAME: &'static str = \"Studio VCA Bus Compressor\";",
-                    &format!("const NAME: &'static str = \"{}\";", opts.plugin_name),
-                )
-                .replace(
-                    "const VENDOR: &'static str = \"Open Audio Plugin Stack\";",
-                    &format!("const VENDOR: &'static str = \"{}\";", opts.vendor_name),
-                )
-                .replace(
-                    "const CLAP_ID: &'static str = \"org.openaudiostack.studio-bus-comp\";",
-                    &format!("const CLAP_ID: &'static str = \"{}\";", opts.clap_id),
-                )
-                .replace("*b\"StBsCmpOpenAudv1\"", &format!("[{}]", bytes_fmt));
+            let customized_lib = render_webview_lib_rs(&ref_lib, &opts, &pascal, &bytes_fmt);
 
             let cargo_toml = format!(
                 r#"[package]
@@ -1249,6 +1273,10 @@ crate-type = ["cdylib", "lib"]
 [[bin]]
 name = "{slug}_app"
 path = "src/bin/{slug}_app.rs"
+
+[features]
+default = []
+assert_process_allocs = ["base_plugin_core/assert_process_allocs"]
 
 [dependencies]
 dsp_core = {{ path = "../dsp_core" }}
@@ -1915,6 +1943,42 @@ mod tests {
         assert!(pre_push_src.contains("cargo test --workspace"));
         assert!(pre_push_src.contains("xtask -- audit"));
         assert!(pre_push_src.contains("xtask -- bundle"));
+    }
+
+    #[test]
+    fn webview_scaffold_replaces_clap_vst3_and_profile_ids_without_collisions() {
+        let workspace_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .and_then(|p| p.parent())
+            .expect("workspace root");
+        let ref_lib = fs::read_to_string(
+            workspace_root
+                .join("crates")
+                .join("studio_bus_comp")
+                .join("src")
+                .join("lib.rs"),
+        )
+        .expect("read studio_bus_comp lib.rs");
+
+        let opts = ScaffoldOptions {
+            plugin_name: "Velvet Tape Saturator".to_string(),
+            vendor_name: "OpenAudioLab".to_string(),
+            clap_id: "com.openaudiolab.velvettape".to_string(),
+            ui_backend: UiBackend::WebView,
+        };
+        let pascal = to_pascal_case(&opts.plugin_name);
+        let vst3_id = derive_vst3_class_id_from_clap_id(&opts.clap_id);
+        let bytes_fmt = format_vst3_bytes(&vst3_id);
+        let lib_rs = render_webview_lib_rs(&ref_lib, &opts, &pascal, &bytes_fmt);
+
+        assert!(lib_rs.contains("const NAME: &'static str = \"Velvet Tape Saturator\";"));
+        assert!(lib_rs.contains("const VENDOR: &'static str = \"OpenAudioLab\";"));
+        assert!(lib_rs.contains("const CLAP_ID: &'static str = \"com.openaudiolab.velvettape\";"));
+        assert!(lib_rs.contains(&format!("const VST3_CLASS_ID: [u8; 16] = [{}];", bytes_fmt)));
+        assert!(lib_rs.contains("\"VelvetTapeSaturator\""));
+        assert!(!lib_rs.contains("com.openaudiostack.studiobuscomp"));
+        assert!(!lib_rs.contains("0x5a, 0x91, 0x3c, 0x84"));
+        assert!(!lib_rs.contains("\"StudioBusCompressor\""));
     }
 
     #[test]

@@ -49,3 +49,13 @@ flowchart TD
 - **Primitivas `@audio-ui/react`**: Construido sobre componentes accesibles y deterministas (`Knob`, `Fader`, `Plot`, `Envelope`, `StepSequencer`, `XYPad`, `Meter`, `Piano`) en [`crates/plugin_vst/ui/src/components/`](crates/plugin_vst/ui/src/components/).
 - **Retícula Continua de `1px` y Contención Estricta (`1280 × 820 px`)**: Sin sub-cajas anidadas ni sombras redundantes, verificando automáticamente `overflowCount = 0` y `truncatedTitles = 0` en las **6 skins de hardware** (`skin-minimal`, `skin-dark`, `skin-retro`, `skin-synth70`, `skin-gunmetal`, `skin-phosphor`).
 - **Las 7 Compuertas de Certificación UI↔DSP ([`ui_dsp_contract.rs`](crates/plugin_vst/src/ui_dsp_contract.rs))**: Garantizan en tiempo de test que cada elemento del DOM tenga un contrato IPC válido y produzca un impacto medible en la señal de audio DSP.
+
+---
+
+## 5. Open Audio Stack v2 — Capa UI Enchufable y Auditoría Multiplataforma (`GATE-01..04`)
+
+Además de la interfaz WebView + React de **TEPUI** (`crates/plugin_vst`), el stack plantilla compartido del workspace soporta **dos motores UI certificados** sobre el mismo núcleo DSP agnóstico (`dsp_core` + `base_plugin_core`):
+
+1. **WebView Serverless (`crates/base_plugin_webview`)**: `GenericWebViewEditor` sobre `wry` (`app://localhost/`), `@plugin-base/ui-bridge` (`@audio-ui/react`) y contrato `declare_plugin_contract!`.
+2. **GPU Nativo `wgpu 25` + `egui 0.32` (`crates/base_plugin_wgpu_egui` + `crates/base_plugin_dnd`)**: `WgpuEguiEditor` (DX12 / Metal / Vulkan sobre `baseview`) sin dependencia de WebView2, con los mismos 6 `HardwareSkinId`, guardia `0x0`, teclado QWERTY completo, `WaveformRuler`, arrastre Win32 `CF_HDROP` y contrato `declare_native_plugin_contract!`.
+3. **Scaffolding y Auditoría Multiplataforma (`crates/xtask`)**: `cargo run --package xtask -- new-plugin --ui <webview|wgpu-egui>` genera plugins con IDs CLAP/VST3 únicos y cero asignaciones RT; `cargo run --package xtask -- audit` certifica **4/4 Gates GOLD** en Windows, macOS y Linux (ejecutado automáticamente en `.githooks/pre-push`).
