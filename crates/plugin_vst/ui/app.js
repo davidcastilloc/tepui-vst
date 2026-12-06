@@ -25432,6 +25432,44 @@
     if (Array.isArray(msg.favorites) && msg.favorites.length > 0) {
       msg.favorites.forEach((fid) => favoritePresets.add(fid));
     }
+    if (Array.isArray(msg.external_presets) && msg.external_presets.length > 0) {
+      buildPresetCatalog();
+      const packMap = {
+        mallets: "pack-06",
+        plucks: "pack-05",
+        world: "pack-05",
+        bass: "pack-02",
+        pads: "pack-03",
+        leads: "pack-04",
+        keys: "pack-01"
+      };
+      [...msg.external_presets].reverse().forEach((ep) => {
+        if (!ep || !ep.id) return;
+        const mappedPack = packMap[ep.pack] || "pack-ota";
+        const existingIdx = PRESET_CATALOG.findIndex((p) => p.id === ep.id);
+        const entry = {
+          id: ep.id,
+          name: ep.name,
+          pack: mappedPack,
+          cat: ep.category || "Synth",
+          tags: ep.author || "OTA Config",
+          rhythm: "4/4",
+          arp: ep.arp !== void 0 ? ep.arp : 0,
+          prompt: ep.prompt || ep.name,
+          root: ep.root !== void 0 ? ep.root : 60,
+          matrixMask: ep.matrixMask,
+          base_timbre: ep.base_timbre,
+          norm: ep.norm || {},
+          physical: ep.physical || null,
+          external: true
+        };
+        if (existingIdx >= 0) {
+          PRESET_CATALOG[existingIdx] = entry;
+        } else {
+          PRESET_CATALOG.unshift(entry);
+        }
+      });
+    }
     if (Array.isArray(msg.user_presets) && msg.user_presets.length > 0) {
       buildPresetCatalog();
       msg.user_presets.forEach((up) => {
@@ -29823,7 +29861,9 @@
     { id: "pack-02", code: "Pack 02:", title: "Reese, Acid & 808 Bass", icon: '<svg class="hw-svg" viewBox="0 0 16 16"><ellipse cx="8" cy="5" rx="5" ry="2.2"/><path d="M3 5v6c0 1.2 2.2 2.2 5 2.2s5-1 5-2.2V5"/></svg>', bg: "linear-gradient(135deg,#06b6d4,#164e63)" },
     { id: "pack-03", code: "Pack 03:", title: "Cinematic & Vocal Pads", icon: '<svg class="hw-svg" viewBox="0 0 16 16"><path d="M1 12l3-6h8l3 6H1zM4 6l1.5-2.5h5L12 6"/></svg>', bg: "linear-gradient(135deg,#10b981,#064e3b)" },
     { id: "pack-04", code: "Pack 04:", title: "Supersaw & Cyber Leads", icon: '<svg class="hw-svg" viewBox="0 0 16 16"><path d="M1 10l3.5-5v5l3.5-5v5l3.5-5v5L15 5"/></svg>', bg: "linear-gradient(135deg,#00ebff,#1e3a8a)" },
-    { id: "pack-05", code: "Pack 05:", title: "Karplus Acoustic Strings", icon: '<svg class="hw-svg" viewBox="0 0 16 16"><path d="M1 8c2-5 3.5-5 5.5 0s3.5 5 5.5 0 2-3 3-3"/></svg>', bg: "linear-gradient(135deg,#e05a47,#451a03)" }
+    { id: "pack-05", code: "Pack 05:", title: "Karplus Acoustic Strings", icon: '<svg class="hw-svg" viewBox="0 0 16 16"><path d="M1 8c2-5 3.5-5 5.5 0s3.5 5 5.5 0 2-3 3-3"/></svg>', bg: "linear-gradient(135deg,#e05a47,#451a03)" },
+    { id: "pack-06", code: "Pack 06:", title: "Mallets & Marimbas", icon: '<svg class="hw-svg" viewBox="0 0 16 16"><path d="M2 11h12M4 11V6m4 5V4m4 7V7"/></svg>', bg: "linear-gradient(135deg,#d97706,#451a03)" },
+    { id: "pack-ota", code: "OTA JSON:", title: "Curated & Custom Config", icon: '<svg class="hw-svg" viewBox="0 0 16 16"><path d="M8 2v8m0 0l-3-3m3 3l3-3M2 13h12"/></svg>', bg: "linear-gradient(135deg,#14b8a6,#0f172a)" }
   ];
   var MASTER_PRESET_SEEDS = [
     { name: "Neuro Reese Sub", pack: "pack-02", cat: "Basses", tags: "Reese, Neuro, Basses", rhythm: "4/4", arp: 0, prompt: "Neuro Reese Bass Sub C2", root: 36, norm: { attack: 0.015, decay: 0.35, sustain: 0.88, release: 0.32, cutoff: 0.5, resonance: 0.3, space_mix: 0.1, lfo_rate: 0.28, lfo_depth: 0.24, wt_pos: 0.68, wt_warp: 0.38, unison_voices: 4, unison_detune: 0.48, sub_level: 0.68, fm_from_b: 0.08, drive: 0.45, ott: 0.52 } },
@@ -29956,7 +29996,7 @@
     if (promptInput) promptInput.value = preset.prompt;
     const browserLbl = document.getElementById("preset-browser-label");
     if (browserLbl) {
-      browserLbl.innerText = `PRESET: ${preset.name.toUpperCase()} (1,250)`;
+      browserLbl.innerText = `PRESET: ${preset.name.toUpperCase()} (${PRESET_CATALOG.length.toLocaleString()})`;
     }
     const safeMusicalMasks = [
       1 << 6 | 1 << 11,
@@ -30012,11 +30052,46 @@
       sendFastRootNote(preset.root);
     }
     state.localUiPresetLoads = (state.localUiPresetLoads || 0) + 1;
+    const phys = preset.physical || null;
     const applyPayload = {
       prompt: preset.prompt,
       arp_mode: preset.arp !== void 0 ? preset.arp : 0,
       root_note: preset.root !== void 0 ? preset.root : 60,
-      mod_matrix_mask: presetMask
+      mod_matrix_mask: presetMask,
+      ...preset.base_timbre !== void 0 ? { base_timbre: preset.base_timbre } : {},
+      ...phys ? {
+        attack: phys.attack_s,
+        decay: phys.decay_s,
+        sustain: phys.sustain,
+        release: phys.release_s,
+        cutoff: phys.cutoff_hz,
+        resonance: phys.resonance,
+        filter_mode: phys.filter_mode,
+        space_mix: phys.space_mix,
+        lfo_rate: phys.lfo_rate_hz,
+        lfo_depth: phys.lfo_depth,
+        lfo_target: phys.lfo_target,
+        lfo_shape: phys.lfo_shape,
+        wt_pos: phys.wt_pos,
+        wt_warp: phys.wt_warp,
+        wt_warp_mode: phys.wt_warp_mode,
+        unison_voices: phys.unison_voices,
+        unison_detune: phys.unison_detune,
+        sub_level: phys.sub_level,
+        osc_b_level: phys.osc_b_level,
+        fm_from_b: phys.fm_from_b,
+        drive_amount: phys.drive,
+        ott_amount: phys.ott,
+        env2_target: phys.env2_target,
+        env2_depth: phys.env2_depth,
+        env_curve: phys.env_curve,
+        glide_mode: phys.glide_mode,
+        granular_mode: phys.granular_mode,
+        fx_mode: phys.fx_mode,
+        chord_mode: phys.chord_mode,
+        tuning_mode: phys.tuning_mode,
+        macros: [phys.macro1 || 0, phys.macro2 || 0, phys.macro3 || 0, phys.macro4 || 0]
+      } : {}
     };
     sendIpc(`preset_apply:${JSON.stringify(applyPayload)}`);
     refreshFooterOddText();
@@ -30033,7 +30108,7 @@
     if (!container) return;
     container.innerHTML = "";
     SOUND_PACKS.forEach((p) => {
-      const count = p.id === "ALL" ? PRESET_CATALOG.length : PRESET_CATALOG.filter((item) => item.pack === p.id).length;
+      const count = p.id === "ALL" ? PRESET_CATALOG.length : p.id === "pack-ota" ? PRESET_CATALOG.filter((item) => item.external).length : PRESET_CATALOG.filter((item) => item.pack === p.id).length;
       const card = document.createElement("div");
       card.className = `sound-pack-card ${activePackFilter === p.id ? "active" : ""}`;
       card.innerHTML = `
@@ -30062,7 +30137,9 @@
     if (!tbody) return;
     const q = (searchInput && searchInput.value ? searchInput.value : "").trim().toLowerCase();
     const filtered = PRESET_CATALOG.filter((p) => {
-      if (activePackFilter !== "ALL" && p.pack !== activePackFilter) return false;
+      if (activePackFilter === "pack-ota") {
+        if (!p.external) return false;
+      } else if (activePackFilter !== "ALL" && p.pack !== activePackFilter) return false;
       if (activeCatFilter === "FAV" && !favoritePresets.has(p.id)) return false;
       if (activeCatFilter !== "ALL" && activeCatFilter !== "FAV" && p.cat !== activeCatFilter) return false;
       if (q) {

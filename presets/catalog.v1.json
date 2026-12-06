@@ -1,0 +1,572 @@
+{
+  "schema_version": 1,
+  "catalog_version": 1,
+  "min_plugin_version": "1.29.0",
+  "updated_at": "2026-12-06T08:30:00Z",
+  "packs": [
+    {
+      "id": "mallets",
+      "name": "Mallets & Marimbas",
+      "icon": "MLT"
+    },
+    {
+      "id": "plucks",
+      "name": "Gran Sabana Plucks",
+      "icon": "PLK"
+    },
+    {
+      "id": "world",
+      "name": "World & Acoustic",
+      "icon": "WLD"
+    },
+    {
+      "id": "bass",
+      "name": "808 & Reese Bass",
+      "icon": "BSS"
+    },
+    {
+      "id": "pads",
+      "name": "Atmospheric Pads",
+      "icon": "PAD"
+    },
+    {
+      "id": "keys",
+      "name": "Studio Keys",
+      "icon": "KEY"
+    },
+    {
+      "id": "leads",
+      "name": "Leads & Bells",
+      "icon": "LED"
+    }
+  ],
+  "presets": [
+    {
+      "id": "ext_chonta_wood_marimba_v2",
+      "name": "Chonta Wood Marimba v2",
+      "pack": "mallets",
+      "category": "Mallet",
+      "author": "Gran Sabana Lab",
+      "tags": [
+        "marimba",
+        "wood",
+        "chonta",
+        "mallet",
+        "modal"
+      ],
+      "prompt": "Chonta Wood Marimba C4",
+      "base_timbre": "Chonta Wood Marimba",
+      "params": {
+        "attack_s": 0.002,
+        "decay_s": 0.425,
+        "sustain": 0.09,
+        "release_s": 0.53,
+        "cutoff_hz": 2970.0,
+        "resonance": 1.05,
+        "filter_mode": 0,
+        "space_mix": 0.22,
+        "lfo_rate_hz": 2.4,
+        "lfo_depth": 0.0,
+        "wt_pos": 0.14,
+        "wt_warp": 0.08,
+        "wt_warp_mode": 0,
+        "unison_voices": 1,
+        "unison_detune": 0.0,
+        "sub_level": 0.04,
+        "osc_b_level": 0.28,
+        "fm_from_b": 0.24,
+        "drive": 0.06,
+        "ott": 0.08,
+        "env2_target": 0,
+        "env2_depth": 0.72,
+        "env_curve": 0.25,
+        "glide_mode": 0,
+        "granular_mode": 0,
+        "fx_mode": 0,
+        "chord_mode": 0,
+        "tuning_mode": 0,
+        "arp_mode": 0,
+        "root_note": 60
+      },
+      "mod_routes": [
+        {
+          "source": "ENV2",
+          "target": "Cutoff"
+        },
+        {
+          "source": "VEL",
+          "target": "Amp"
+        }
+      ]
+    },
+    {
+      "id": "ext_pacific_rosewood_balafon",
+      "name": "Pacific Rosewood Balafon",
+      "pack": "mallets",
+      "category": "Mallet",
+      "author": "Gran Sabana Lab",
+      "tags": [
+        "balafon",
+        "marimba",
+        "percussive",
+        "wood"
+      ],
+      "prompt": "Chonta Wood Marimba C4",
+      "base_timbre": "Chonta Wood Marimba",
+      "params": {
+        "attack_s": 0.002,
+        "decay_s": 0.34,
+        "sustain": 0.06,
+        "release_s": 0.38,
+        "cutoff_hz": 3650.0,
+        "resonance": 1.25,
+        "filter_mode": 0,
+        "space_mix": 0.18,
+        "wt_pos": 0.22,
+        "wt_warp": 0.14,
+        "wt_warp_mode": 1,
+        "unison_voices": 1,
+        "osc_b_level": 0.34,
+        "fm_from_b": 0.32,
+        "drive": 0.1,
+        "ott": 0.12,
+        "env2_target": 0,
+        "env2_depth": 0.65,
+        "env_curve": 0.3,
+        "fx_mode": 1,
+        "arp_mode": 0,
+        "root_note": 60
+      },
+      "mod_routes": [
+        {
+          "source": "ENV2",
+          "target": "Cutoff"
+        },
+        {
+          "source": "VEL",
+          "target": "Cutoff"
+        },
+        {
+          "source": "VEL",
+          "target": "Amp"
+        }
+      ]
+    },
+    {
+      "id": "ext_gran_sabana_tape_bell_pluck",
+      "name": "Gran Sabana Tape Bell Pluck",
+      "pack": "plucks",
+      "category": "Pluck",
+      "author": "Gran Sabana Lab",
+      "tags": [
+        "pluck",
+        "bell",
+        "tape",
+        "melodic"
+      ],
+      "prompt": "Crystal Glass FM Pluck C4",
+      "base_timbre": "Crystal Glass FM Pluck",
+      "params": {
+        "attack_s": 0.003,
+        "decay_s": 0.46,
+        "sustain": 0.14,
+        "release_s": 0.62,
+        "cutoff_hz": 5200.0,
+        "resonance": 1.1,
+        "filter_mode": 0,
+        "space_mix": 0.34,
+        "wt_pos": 0.35,
+        "wt_warp": 0.28,
+        "wt_warp_mode": 1,
+        "unison_voices": 2,
+        "unison_detune": 0.12,
+        "osc_b_level": 0.42,
+        "fm_from_b": 0.36,
+        "drive": 0.12,
+        "ott": 0.18,
+        "env2_target": 0,
+        "env2_depth": 0.58,
+        "env_curve": 0.2,
+        "fx_mode": 1,
+        "arp_mode": 0,
+        "root_note": 60
+      },
+      "mod_routes": [
+        {
+          "source": "ENV2",
+          "target": "Cutoff"
+        },
+        {
+          "source": "VEL",
+          "target": "Amp"
+        }
+      ]
+    },
+    {
+      "id": "ext_karplus_concert_harp",
+      "name": "Karplus Concert Harp",
+      "pack": "plucks",
+      "category": "Pluck",
+      "author": "Gran Sabana Lab",
+      "tags": [
+        "harp",
+        "karplus",
+        "acoustic",
+        "strings"
+      ],
+      "prompt": "Karplus Concert Harp C4",
+      "base_timbre": "Karplus Concert Harp",
+      "params": {
+        "attack_s": 0.002,
+        "decay_s": 0.52,
+        "sustain": 0.18,
+        "release_s": 0.7,
+        "cutoff_hz": 7400.0,
+        "resonance": 0.85,
+        "space_mix": 0.3,
+        "unison_voices": 1,
+        "drive": 0.04,
+        "ott": 0.08,
+        "env2_target": 0,
+        "env2_depth": 0.38,
+        "fx_mode": 0,
+        "arp_mode": 0,
+        "root_note": 60
+      },
+      "mod_routes": [
+        {
+          "source": "ENV2",
+          "target": "Cutoff"
+        },
+        {
+          "source": "VEL",
+          "target": "Amp"
+        }
+      ]
+    },
+    {
+      "id": "ext_cuatro_nylon_pluck",
+      "name": "Cuatro Nylon Pluck",
+      "pack": "world",
+      "category": "World",
+      "author": "Gran Sabana Lab",
+      "tags": [
+        "cuatro",
+        "nylon",
+        "guitar",
+        "venezuela"
+      ],
+      "prompt": "Karplus Nylon Guitar C4",
+      "base_timbre": "Karplus Nylon Guitar",
+      "params": {
+        "attack_s": 0.002,
+        "decay_s": 0.38,
+        "sustain": 0.12,
+        "release_s": 0.42,
+        "cutoff_hz": 6200.0,
+        "resonance": 0.9,
+        "space_mix": 0.2,
+        "unison_voices": 1,
+        "drive": 0.05,
+        "ott": 0.06,
+        "env2_target": 0,
+        "env2_depth": 0.32,
+        "fx_mode": 0,
+        "arp_mode": 0,
+        "root_note": 60
+      },
+      "mod_routes": [
+        {
+          "source": "ENV2",
+          "target": "Cutoff"
+        },
+        {
+          "source": "VEL",
+          "target": "Amp"
+        }
+      ]
+    },
+    {
+      "id": "ext_caracas_punch_808",
+      "name": "Caracas Punch 808 Sub",
+      "pack": "bass",
+      "category": "Bass",
+      "author": "Gran Sabana Lab",
+      "tags": [
+        "808",
+        "sub",
+        "bass",
+        "urban"
+      ],
+      "prompt": "808 Sub Bass C2",
+      "base_timbre": "Sub 808 Bass",
+      "params": {
+        "attack_s": 0.003,
+        "decay_s": 0.65,
+        "sustain": 0.72,
+        "release_s": 0.32,
+        "cutoff_hz": 460.0,
+        "resonance": 0.9,
+        "space_mix": 0.04,
+        "unison_voices": 1,
+        "sub_level": 0.55,
+        "drive": 0.26,
+        "ott": 0.16,
+        "glide_mode": 1,
+        "fx_mode": 0,
+        "arp_mode": 0,
+        "root_note": 36
+      },
+      "mod_routes": [
+        {
+          "source": "VEL",
+          "target": "Amp"
+        }
+      ]
+    },
+    {
+      "id": "ext_midnight_neuro_reese",
+      "name": "Midnight Neuro Reese",
+      "pack": "bass",
+      "category": "Bass",
+      "author": "Gran Sabana Lab",
+      "tags": [
+        "reese",
+        "bass",
+        "neuro",
+        "dark"
+      ],
+      "prompt": "Neuro Reese Bass C2",
+      "base_timbre": "Neuro Reese Bass",
+      "params": {
+        "attack_s": 0.015,
+        "decay_s": 0.6,
+        "sustain": 0.85,
+        "release_s": 0.35,
+        "cutoff_hz": 920.0,
+        "resonance": 1.5,
+        "space_mix": 0.08,
+        "lfo_rate_hz": 0.45,
+        "lfo_depth": 0.28,
+        "unison_voices": 4,
+        "unison_detune": 0.28,
+        "sub_level": 0.35,
+        "drive": 0.28,
+        "ott": 0.24,
+        "glide_mode": 1,
+        "fx_mode": 0,
+        "arp_mode": 0,
+        "root_note": 36
+      },
+      "mod_routes": [
+        {
+          "source": "LFO1",
+          "target": "Cutoff"
+        },
+        {
+          "source": "VEL",
+          "target": "Amp"
+        }
+      ]
+    },
+    {
+      "id": "ext_roraima_vocal_choir_pad",
+      "name": "Roraima Vocal Choir Pad",
+      "pack": "pads",
+      "category": "Pad",
+      "author": "Gran Sabana Lab",
+      "tags": [
+        "pad",
+        "vocal",
+        "choir",
+        "ambient"
+      ],
+      "prompt": "Vocal Formant Pad C4",
+      "base_timbre": "Vocal Formant Choir",
+      "params": {
+        "attack_s": 0.38,
+        "decay_s": 1.1,
+        "sustain": 0.88,
+        "release_s": 1.25,
+        "cutoff_hz": 4200.0,
+        "resonance": 0.95,
+        "space_mix": 0.56,
+        "unison_voices": 4,
+        "unison_detune": 0.22,
+        "granular_mode": 1,
+        "fx_mode": 2,
+        "arp_mode": 0,
+        "root_note": 60
+      },
+      "mod_routes": [
+        {
+          "source": "ENV2",
+          "target": "Cutoff"
+        },
+        {
+          "source": "MOD",
+          "target": "WT"
+        }
+      ]
+    },
+    {
+      "id": "ext_angel_falls_analog_pad",
+      "name": "Angel Falls Warm Analog Pad",
+      "pack": "pads",
+      "category": "Pad",
+      "author": "Gran Sabana Lab",
+      "tags": [
+        "pad",
+        "analog",
+        "warm",
+        "lush"
+      ],
+      "prompt": "Warm Analog Pad C4",
+      "base_timbre": "Analog Warm Pad",
+      "params": {
+        "attack_s": 0.32,
+        "decay_s": 0.95,
+        "sustain": 0.86,
+        "release_s": 1.1,
+        "cutoff_hz": 3100.0,
+        "resonance": 1.15,
+        "space_mix": 0.48,
+        "unison_voices": 4,
+        "unison_detune": 0.24,
+        "fx_mode": 1,
+        "arp_mode": 0,
+        "root_note": 60
+      },
+      "mod_routes": [
+        {
+          "source": "ENV2",
+          "target": "Cutoff"
+        },
+        {
+          "source": "VEL",
+          "target": "Amp"
+        }
+      ]
+    },
+    {
+      "id": "ext_felt_studio_grand_piano",
+      "name": "Felt Studio Grand Piano",
+      "pack": "keys",
+      "category": "Keys",
+      "author": "Gran Sabana Lab",
+      "tags": [
+        "piano",
+        "grand",
+        "felt",
+        "keys"
+      ],
+      "prompt": "Acoustic Concert Grand Piano C4",
+      "base_timbre": "Concert Grand Piano",
+      "params": {
+        "attack_s": 0.002,
+        "decay_s": 0.85,
+        "sustain": 0.32,
+        "release_s": 0.72,
+        "cutoff_hz": 5600.0,
+        "resonance": 0.8,
+        "space_mix": 0.32,
+        "unison_voices": 1,
+        "fx_mode": 0,
+        "arp_mode": 0,
+        "root_note": 60
+      },
+      "mod_routes": [
+        {
+          "source": "VEL",
+          "target": "Cutoff"
+        },
+        {
+          "source": "VEL",
+          "target": "Amp"
+        }
+      ]
+    },
+    {
+      "id": "ext_crystal_fm_celesta_bell",
+      "name": "Crystal FM Celesta Bell",
+      "pack": "leads",
+      "category": "Bell",
+      "author": "Gran Sabana Lab",
+      "tags": [
+        "bell",
+        "fm",
+        "celesta",
+        "crystal"
+      ],
+      "prompt": "FM Bell Chime C4",
+      "base_timbre": "FM Metallic Bell",
+      "params": {
+        "attack_s": 0.002,
+        "decay_s": 0.78,
+        "sustain": 0.12,
+        "release_s": 0.95,
+        "cutoff_hz": 11500.0,
+        "resonance": 0.95,
+        "space_mix": 0.42,
+        "osc_b_level": 0.4,
+        "fm_from_b": 0.45,
+        "unison_voices": 2,
+        "unison_detune": 0.1,
+        "fx_mode": 2,
+        "arp_mode": 0,
+        "root_note": 60
+      },
+      "mod_routes": [
+        {
+          "source": "ENV2",
+          "target": "Cutoff"
+        },
+        {
+          "source": "VEL",
+          "target": "Amp"
+        }
+      ]
+    },
+    {
+      "id": "ext_horizon_supersaw_lead",
+      "name": "Horizon Supersaw Lead",
+      "pack": "leads",
+      "category": "Lead",
+      "author": "Gran Sabana Lab",
+      "tags": [
+        "supersaw",
+        "lead",
+        "anthem",
+        "bright"
+      ],
+      "prompt": "Supersaw Anthem Lead C4",
+      "base_timbre": "Supersaw Anthem Lead",
+      "params": {
+        "attack_s": 0.006,
+        "decay_s": 0.45,
+        "sustain": 0.78,
+        "release_s": 0.42,
+        "cutoff_hz": 8200.0,
+        "resonance": 1.15,
+        "space_mix": 0.34,
+        "unison_voices": 6,
+        "unison_detune": 0.32,
+        "drive": 0.16,
+        "ott": 0.22,
+        "fx_mode": 1,
+        "arp_mode": 0,
+        "root_note": 60
+      },
+      "mod_routes": [
+        {
+          "source": "ENV2",
+          "target": "Cutoff"
+        },
+        {
+          "source": "VEL",
+          "target": "Amp"
+        }
+      ]
+    }
+  ]
+}

@@ -8,6 +8,7 @@
 pub mod cloudflare;
 pub mod fallback_synth;
 pub mod npu_synth;
+pub mod preset_catalog;
 pub mod worker;
 
 pub use cloudflare::{
@@ -31,6 +32,14 @@ pub use fallback_synth::{
 pub use npu_synth::{
     extract_midi_note_from_prompt, generate_neural_spectral_sample, generate_sample_with_cache,
     npu_cache_hits, npu_cache_misses, synthesize_local_silicon_wavetable, SemanticTimbreDescriptor,
+};
+pub use preset_catalog::{
+    embedded_preset_catalog, load_effective_preset_catalog, load_effective_preset_catalog_from_dir,
+    mod_routes_to_bitmask, parse_and_validate_catalog, preset_catalog_dir,
+    remote_preset_catalog_url, skew_to_norm, spawn_background_preset_catalog_sync,
+    sync_remote_preset_catalog_once, ExternalPackInfo, ExternalPresetCatalog, ExternalPresetEntry,
+    LoadedPresetCatalog, ModRouteSpec, PhysicalPatchParams, UiCatalogPreset,
+    DEFAULT_REMOTE_PRESET_CATALOG_URL, PRESET_CATALOG_SCHEMA_VERSION,
 };
 pub use worker::{AiWorker, GenerateRequest, GenerationStatus};
 

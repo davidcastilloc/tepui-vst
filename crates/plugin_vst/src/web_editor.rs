@@ -66,6 +66,9 @@ struct InitMessage<'a> {
     plugin_version: &'static str,
     git_sha: &'static str,
     instance_id: u32,
+    catalog_version: u32,
+    catalog_source: String,
+    external_presets: Vec<ai_bridge::UiCatalogPreset>,
 }
 
 #[derive(Debug, Serialize)]
@@ -465,6 +468,8 @@ pub fn build_init_state_json(
         wav_drag_exports_count: live_params.get_wav_drag_exports(),
     };
     let preset_store = load_persisted_preset_store();
+    ai_bridge::spawn_background_preset_catalog_sync();
+    let external_catalog = ai_bridge::load_effective_preset_catalog();
 
     let init_msg = InitMessage {
         msg_type: "init",
@@ -549,6 +554,9 @@ pub fn build_init_state_json(
         plugin_version: env!("CARGO_PKG_VERSION"),
         git_sha: option_env!("TEPUI_GIT_SHA").unwrap_or("dev"),
         instance_id: live_params.get_instance_id(),
+        catalog_version: external_catalog.catalog_version,
+        catalog_source: external_catalog.source,
+        external_presets: external_catalog.presets,
     };
 
     serde_json::to_string(&init_msg).unwrap_or_else(|_| "{}".to_string())
@@ -2118,14 +2126,22 @@ fn handle_native_ipc_message_inner(
             if let Some(v) = p.base_timbre {
                 live_params.set_base_timbre(v.min(ai_bridge::BASE_TIMBRE_COUNT - 1));
             }
-            if let Some(prompt) = p.prompt {
-                if !prompt.trim().is_empty() {
-                    if p.root_note.is_none() {
-                        live_params.allow_next_sample_root_note_sync(true);
-                    }
-                    let sr = f32::from_bits(sample_rate.load(Ordering::Relaxed)).max(8000.0);
-                    ai_worker.request_sample_only(prompt.trim().to_string(), sr, None);
+            let resolved_prompt = p
+                .prompt
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .or_else(|| {
+                    p.base_timbre
+                        .and_then(|bt| ai_bridge::base_timbre_prompt(bt).map(str::to_string))
+                });
+            if let Some(prompt) = resolved_prompt {
+                if p.root_note.is_none() {
+                    live_params.allow_next_sample_root_note_sync(true);
                 }
+                let sr = f32::from_bits(sample_rate.load(Ordering::Relaxed)).max(8000.0);
+                ai_worker.request_sample_only(prompt, sr, None);
             }
         }
         live_params.bump_ui_preset_loads();
@@ -4505,7 +4521,44 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn test_init_state_includes_external_ota_preset_catalog_and_base_timbre() {
+        std::env::set_var("TEPUI_DISABLE_OTA_PRESETS", "1");
+        let live = Arc::new(LiveParamStore::default());
+        let params = Arc::new(SamplerParams::new_linked(live.clone(), None, None));
+        let worker = Arc::new(AiWorker::new(44100.0));
+        let json_str = build_init_state_json(&params, &live, &worker);
+        let parsed: serde_json::Value = serde_json::from_str(&json_str).expect("valid init json");
+
+        assert!(parsed["catalog_version"].as_u64().unwrap_or(0) >= 1);
+        let ext = parsed["external_presets"]
+            .as_array()
+            .expect("external_presets array in InitMessage");
+        assert!(
+            ext.iter().any(|p| p["id"] == "ext_chonta_wood_marimba_v2"),
+            "Chonta Wood Marimba v2 must be hydrated from external catalog"
+        );
+        assert_eq!(parsed["params"]["base_timbre"].as_u64(), Some(0));
+
+        // Verify preset_apply with physical units + base_timbre updates all extended DSP fields
+        let (midi_tx, _midi_rx) = bounded(16);
+        let sr_bits = Arc::new(AtomicU32::new(44100.0_f32.to_bits()));
+        handle_native_ipc_message(
+            r#"preset_apply:{"base_timbre":1,"attack":0.002,"decay":0.425,"sustain":0.09,"release":0.53,"cutoff":2970.0,"env2_target":0,"env2_depth":0.72,"env_curve":0.25,"fm_from_b":0.24,"osc_b_level":0.28,"fx_mode":0,"arp_mode":0,"root_note":60}"#,
+            &midi_tx,
+            &params,
+            &live,
+            &worker,
+            &sr_bits,
+            &None,
+        );
+        assert_eq!(live.get_base_timbre(), 1);
+        assert!((live.get_decay() - 0.425).abs() < 1e-4);
+        assert!((live.get_cutoff() - 2970.0).abs() < 1e-2);
+        assert!((live.get_env2_depth() - 0.72).abs() < 1e-4);
+        assert!((live.get_env_curve() - 0.25).abs() < 1e-4);
+        assert!((live.get_osc_b_level() - 0.28).abs() < 1e-4);
+    }
+
 }
-
-
-
