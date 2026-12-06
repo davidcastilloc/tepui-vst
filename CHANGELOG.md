@@ -2,6 +2,16 @@
 
 Todos los cambios notables en **TEPUI // Gran Sabana Sonic Lab** se documentan automáticamente en este archivo siguiendo [Conventional Commits](https://www.conventionalcommits.org/) y [Semantic Versioning](https://semver.org/).
 
+## [1.28.6](https://github.com/davidcastilloc/tepui-vst/compare/v1.28.5...v1.28.6) (2026-12-06)
+
+### Correcciones de Errores (Bug Fixes)
+
+* **params:** sync param_value_changed by exact id and preserve user root_note on sample swap ([67f350a](https://github.com/davidcastilloc/tepui-vst/commit/67f350a2f1f3a3af4b3320c4d78d2a168aa75c91))
+
+# Changelog
+
+Todos los cambios notables en **TEPUI // Gran Sabana Sonic Lab** se documentan automáticamente en este archivo siguiendo [Conventional Commits](https://www.conventionalcommits.org/) y [Semantic Versioning](https://semver.org/).
+
 ## [1.28.5](https://github.com/davidcastilloc/tepui-vst/compare/v1.28.4...v1.28.5) (2026-12-06)
 
 ### Correcciones de Errores (Bug Fixes)
