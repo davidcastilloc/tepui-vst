@@ -2,6 +2,16 @@
 
 Todos los cambios notables en **TEPUI // Gran Sabana Sonic Lab** se documentan automáticamente en este archivo siguiendo [Conventional Commits](https://www.conventionalcommits.org/) y [Semantic Versioning](https://semver.org/).
 
+## [1.29.0](https://github.com/davidcastilloc/tepui-vst/compare/v1.28.8...v1.29.0) (2026-12-06)
+
+### Nuevas Funcionalidades (Features)
+
+* **vst3:** expose full 38-parameter synth DSP engine (ENV2, FX Mode, OSC B, Warp, Glide, Granular, Chord, Tuning) ([82a35f1](https://github.com/davidcastilloc/tepui-vst/commit/82a35f1baed15fa1a0a129f269cf71f37592293d))
+
+# Changelog
+
+Todos los cambios notables en **TEPUI // Gran Sabana Sonic Lab** se documentan automáticamente en este archivo siguiendo [Conventional Commits](https://www.conventionalcommits.org/) y [Semantic Versioning](https://semver.org/).
+
 ## [1.28.8](https://github.com/davidcastilloc/tepui-vst/compare/v1.28.7...v1.28.8) (2026-12-06)
 
 ### Correcciones de Errores (Bug Fixes)
