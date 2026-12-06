@@ -16,7 +16,6 @@ use crossbeam_channel::Sender;
 use nih_plug::prelude::{Editor, GuiContext, Param, ParentWindowHandle};
 use serde::{Deserialize, Serialize};
 use std::rc::Rc;
-use wry::dpi::{LogicalPosition, LogicalSize};
 use wry::http::{header::CONTENT_TYPE, Request, Response, StatusCode};
 use wry::{PageLoadEvent, Rect, WebView, WebViewBuilder};
 
@@ -64,6 +63,9 @@ struct InitMessage<'a> {
     playhead_norm: f32,
     favorites: Vec<String>,
     user_presets: Vec<serde_json::Value>,
+    plugin_version: &'static str,
+    git_sha: &'static str,
+    instance_id: u32,
 }
 
 #[derive(Debug, Serialize)]
@@ -538,6 +540,9 @@ pub fn build_init_state_json(
         playhead_norm: live_params.get_playhead_norm(),
         favorites: preset_store.favorites,
         user_presets: preset_store.user_presets,
+        plugin_version: env!("CARGO_PKG_VERSION"),
+        git_sha: option_env!("TEPUI_GIT_SHA").unwrap_or("dev"),
+        instance_id: live_params.get_instance_id(),
     };
 
     serde_json::to_string(&init_msg).unwrap_or_else(|_| "{}".to_string())
@@ -2594,7 +2599,7 @@ impl Editor for WebViewEditor {
                     .unwrap_or_else(|_| std::env::temp_dir());
                 base.join("Tepui").join(format!("WebView2_{}", std::env::current_exe().ok().and_then(|p| p.file_stem().map(|s| s.to_string_lossy().into_owned())).unwrap_or_else(|| "Studio".to_string())))
             });
-        let build_and_mount = move || -> Option<(Rc<WebView>, wry::WebContext)> {
+        let build_and_mount = move |mount_w: u32, mount_h: u32| -> Option<(Rc<WebView>, wry::WebContext)> {
             let _ = std::fs::create_dir_all(&webview_data_dir);
             let mut web_context = wry::WebContext::new(Some(webview_data_dir));
             let builder = WebViewBuilder::with_web_context(&mut web_context)
@@ -3053,8 +3058,8 @@ impl Editor for WebViewEditor {
                         }
                     })
                     .with_bounds(Rect {
-                        position: LogicalPosition::new(0.0, 0.0).into(),
-                        size: LogicalSize::new(w as f64, h as f64).into(),
+                        position: wry::dpi::PhysicalPosition::new(0, 0).into(),
+                        size: wry::dpi::PhysicalSize::new(mount_w, mount_h).into(),
                     })
                     .with_on_page_load_handler(|event, url| {
                         let ev_str = match event {
@@ -3074,8 +3079,8 @@ impl Editor for WebViewEditor {
                     );
 
                     let bounds = Rect {
-                        position: LogicalPosition::new(0.0, 0.0).into(),
-                        size: LogicalSize::new(w as f64, h as f64).into(),
+                        position: wry::dpi::PhysicalPosition::new(0, 0).into(),
+                        size: wry::dpi::PhysicalSize::new(mount_w, mount_h).into(),
                     };
                     if let Err(e) = webview.set_bounds(bounds) {
                         eprintln!("[TEPUI WEBVIEW] Error al configurar bounds: {:?}", e);
@@ -3109,19 +3114,30 @@ impl Editor for WebViewEditor {
                             win_hwnd,
                             include_bytes!("../ui/tepui-icon.png"),
                         );
-                        let (webview, web_context) = build_and_mount()?;
+                        let track_hwnd = win32_pump::setup_resizable_window(win_hwnd, w, h);
+                        let mut rect = win32_pump::RECT::default();
+                        let (mount_w, mount_h) = if !track_hwnd.is_null()
+                            && win32_pump::GetClientRect(track_hwnd, &mut rect) != 0
+                            && (rect.right - rect.left) >= 320
+                            && (rect.bottom - rect.top) >= 240
+                        {
+                            ((rect.right - rect.left) as u32, (rect.bottom - rect.top) as u32)
+                        } else {
+                            (w, h)
+                        };
+                        let (webview, web_context) = build_and_mount(mount_w, mount_h)?;
                         if !alive_init.load(Ordering::SeqCst) || win32_pump::IsWindow(win_hwnd) == 0
                         {
                             return None;
                         }
                         win32_pump::register_active_webview(win32_pump::ActiveResizeState {
                             hwnd: win_hwnd,
-                            track_hwnd: win32_pump::setup_resizable_window(win_hwnd, w, h),
+                            track_hwnd,
                             webview: Rc::clone(&webview),
                             size_w: size_w_reg,
                             size_h: size_h_reg,
-                            last_w: w as i32,
-                            last_h: h as i32,
+                            last_w: mount_w as i32,
+                            last_h: mount_h as i32,
                         });
                         win32_pump::SetTimer(
                             win_hwnd,
@@ -3143,7 +3159,7 @@ impl Editor for WebViewEditor {
         }
 
         #[cfg(not(windows))]
-        match build_and_mount() {
+        match build_and_mount(w, h) {
             Some((webview, web_context)) => Box::new(WebEditorHandle {
                 _webview: webview,
                 _web_context: web_context,
@@ -4200,5 +4216,71 @@ mod tests {
         assert!((live_params.get_cutoff() - 1850.0).abs() < 1.0);
         assert!((live_params.get_macro(3) - 0.91).abs() < 1e-4);
     }
+
+    #[test]
+    fn test_catalog_presets_all_in_tune_arp_off_and_no_pitch_pan_mod_default() {
+        let oled_src = include_str!("../ui/src/engine/oledEngine.ts");
+        let start = oled_src
+            .find("const MASTER_PRESET_SEEDS = [")
+            .expect("MASTER_PRESET_SEEDS must exist");
+        let end = oled_src[start..]
+            .find("];")
+            .map(|i| start + i)
+            .expect("MASTER_PRESET_SEEDS closing bracket");
+        let block = &oled_src[start..end];
+
+        let mut seed_count = 0usize;
+        for line in block.lines() {
+            if !line.contains("prompt:") || !line.contains("root:") {
+                continue;
+            }
+            seed_count += 1;
+            assert!(
+                line.contains("arp: 0,"),
+                "Every catalog seed MUST have arp: 0 by default! Offending line: {}",
+                line
+            );
+            let p_idx = line.find("prompt: '").expect("prompt single quote") + "prompt: '".len();
+            let p_end = line[p_idx..].find('\'').expect("prompt end") + p_idx;
+            let prompt = &line[p_idx..p_end];
+
+            let r_idx = line.find("root: ").expect("root field") + "root: ".len();
+            let r_str: String = line[r_idx..]
+                .chars()
+                .take_while(|c| c.is_ascii_digit())
+                .collect();
+            let declared_root: u8 = r_str.parse().expect("valid midi root");
+            let parsed_root = ai_bridge::extract_midi_note_from_prompt(prompt);
+            assert_eq!(
+                parsed_root,
+                Some(declared_root),
+                "Preset prompt '{}' parses root {:?} != declared root {} (would detune preset!)",
+                prompt,
+                parsed_root,
+                declared_root
+            );
+        }
+        assert!(seed_count >= 14, "Expected at least 14 master seeds, got {}", seed_count);
+        assert!(
+            !oled_src.contains("base.root + ((i % 5) - 2)"),
+            "buildPresetCatalog must NEVER detune expanded presets away from prompt pitch"
+        );
+    }
+
+    #[test]
+    fn test_init_state_exposes_version_git_sha_and_monotonic_instance_id() {
+        let params = Arc::new(SamplerParams::default());
+        let lp1 = Arc::new(LiveParamStore::default());
+        let lp2 = Arc::new(LiveParamStore::default());
+        assert!(lp2.get_instance_id() > lp1.get_instance_id());
+
+        let ai_worker = Arc::new(AiWorker::new(44100.0));
+        let json_str = build_init_state_json(&params, &lp1, &ai_worker);
+        let parsed: serde_json::Value = serde_json::from_str(&json_str).expect("valid init json");
+        assert_eq!(parsed["plugin_version"].as_str(), Some(env!("CARGO_PKG_VERSION")));
+        assert!(!parsed["git_sha"].as_str().unwrap_or("").is_empty());
+        assert_eq!(parsed["instance_id"].as_u64(), Some(lp1.get_instance_id() as u64));
+    }
 }
+
 

@@ -1066,6 +1066,8 @@ impl SamplerParams {
     }
 }
 
+static NEXT_TEPUI_INSTANCE_ID: AtomicU32 = AtomicU32::new(1);
+
 #[derive(Debug)]
 pub struct LiveParamStore {
     pub attack: AtomicU32,
@@ -1184,6 +1186,7 @@ pub struct LiveParamStore {
     pub lfo_mod_value: AtomicU32,
     pub playhead_norm: AtomicU32,
     pub sample_root_note_sync_allowed: AtomicBool,
+    pub instance_id: u32,
     pub recorder: LiveMasterRecorder,
 }
 
@@ -1291,6 +1294,7 @@ impl Default for LiveParamStore {
             lfo_mod_value: AtomicU32::new(0.0_f32.to_bits()),
             playhead_norm: AtomicU32::new(0.0_f32.to_bits()),
             sample_root_note_sync_allowed: AtomicBool::new(false),
+            instance_id: NEXT_TEPUI_INSTANCE_ID.fetch_add(1, Ordering::Relaxed),
             recorder: LiveMasterRecorder::new(),
         }
     }
@@ -1466,6 +1470,10 @@ impl LiveParamStore {
     }
 
     #[inline]
+    pub fn get_instance_id(&self) -> u32 {
+        self.instance_id
+    }
+
     pub fn take_allow_next_sample_root_note_sync(&self) -> bool {
         self.sample_root_note_sync_allowed
             .swap(false, Ordering::SeqCst)

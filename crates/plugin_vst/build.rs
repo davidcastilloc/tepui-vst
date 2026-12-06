@@ -32,6 +32,16 @@ fn find_rc_exe() -> Option<PathBuf> {
 }
 
 fn main() {
+    println!("cargo:rerun-if-changed=../../.git/HEAD");
+    let git_sha = Command::new("git")
+        .args(["rev-parse", "--short", "HEAD"])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "dev".to_string());
+    println!("cargo:rustc-env=TEPUI_GIT_SHA={}", git_sha);
     println!("cargo:rerun-if-changed=../../assets/tepui-icon.ico");
     println!("cargo:rerun-if-changed=ui/tepui-icon.png");
 

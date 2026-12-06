@@ -13,7 +13,7 @@ export const StudioHeader: React.FC = () => {
         <h1 className="brand-title">TEPUI</h1>
         <span className="brand-separator">//</span>
         <span className="brand-subtitle">EURORACK MATRIX</span>
-        <span className="brand-badge">VST3 • CLAP • 24-BIT</span>
+        <span id="brand-build-badge" className="brand-badge">VST3 • CLAP • 24-BIT</span>
       </div>
       <div className="header-right">
         <div className="io-toolbar">
