@@ -101,9 +101,221 @@ pub fn generate_grand_piano_c4(sample_rate: f32) -> SampleBuffer {
 
 /// Indica si el prompt corresponde a un generador DSP dedicado de alta fidelidad
 /// (Karplus-Strong físico, Reese Bass, Supersaw, Acid 303, FM Pluck, Vocal Formant, 808, Piano Modal).
+///
+/// Number of built-in physical/wavetable base timbre cores exposed to VST3/DAW and presets.
+/// Index 0 (`Custom / Prompt`) preserves any user WAV or free-form AI prompt without overwriting it.
+pub const BASE_TIMBRE_COUNT: u8 = 16;
+
+/// Human-readable display names for the VST3 `Base Timbre` selector (`0..=15`).
+pub const BASE_TIMBRE_NAMES: [&str; 16] = [
+    "Custom / Prompt",
+    "Chonta Wood Marimba",
+    "Concert Grand Piano",
+    "Karplus Concert Harp",
+    "Karplus Nylon Guitar",
+    "Bandola Plectrum Lute",
+    "Crystal Glass FM Pluck",
+    "FM Metallic Bell",
+    "Analog Warm Pad",
+    "Vocal Formant Choir",
+    "Neuro Reese Bass",
+    "Sub 808 Bass",
+    "Supersaw Anthem Lead",
+    "Acid 303 Squelch",
+    "Vintage Brass Horn",
+    "Cello Strings",
+];
+
+/// Returns the display name for a `base_timbre` index (`0..=15`).
+pub fn base_timbre_name(index: u8) -> &'static str {
+    BASE_TIMBRE_NAMES
+        .get(usize::from(index))
+        .copied()
+        .unwrap_or("Custom / Prompt")
+}
+
+/// Returns the deterministic local physical-model synthesis prompt for a `base_timbre` index.
+/// Returns `None` for index `0` (`Custom / Prompt`) so legacy DAW sessions and custom WAVs stay untouched.
+pub fn base_timbre_prompt(index: u8) -> Option<&'static str> {
+    match index {
+        1 => Some("Chonta Wood Marimba C4"),
+        2 => Some("Acoustic Concert Grand Piano C4"),
+        3 => Some("Karplus Concert Harp C4"),
+        4 => Some("Karplus Nylon Guitar C4"),
+        5 => Some("Karplus Plectrum Lute C4"),
+        6 => Some("Crystal Glass FM Pluck C4"),
+        7 => Some("FM Bell Chime C4"),
+        8 => Some("Warm Analog Pad C4"),
+        9 => Some("Vocal Formant Pad C4"),
+        10 => Some("Neuro Reese Bass C2"),
+        11 => Some("808 Sub Bass C2"),
+        12 => Some("Supersaw Anthem Lead C4"),
+        13 => Some("Acid 303 Squelch C2"),
+        14 => Some("Vintage Brass Horn C4"),
+        15 => Some("Cello Violin Strings C3"),
+        _ => None,
+    }
+}
+
+/// Resolves a string token (from JSON presets or AI output) to a `base_timbre` index (`0..=15`).
+pub fn base_timbre_from_str(token: &str) -> u8 {
+    let lower = token.trim().to_lowercase();
+    if lower.is_empty() || lower == "custom" || lower == "prompt" || lower == "custom / prompt" {
+        return 0;
+    }
+    if let Ok(idx) = lower.parse::<u8>() {
+        return idx.min(BASE_TIMBRE_COUNT - 1);
+    }
+    if lower.contains("marimba") || lower.contains("chonta") || lower.contains("mallet") || lower.contains("balafon") || lower.contains("xylophone") {
+        1
+    } else if lower.contains("piano") || lower.contains("grand") {
+        2
+    } else if lower.contains("harp") || lower.contains("arpa") {
+        3
+    } else if lower.contains("guitar") || lower.contains("cuatro") || lower.contains("nylon") {
+        4
+    } else if lower.contains("bandola") || lower.contains("lute") || lower.contains("plectrum") {
+        5
+    } else if lower.contains("glass") || lower.contains("crystal") || lower.contains("fm pluck") {
+        6
+    } else if lower.contains("bell") || lower.contains("chime") {
+        7
+    } else if lower.contains("warm") || lower.contains("analog pad") {
+        8
+    } else if lower.contains("vocal") || lower.contains("formant") || lower.contains("choir") {
+        9
+    } else if lower.contains("reese") {
+        10
+    } else if lower.contains("808") || lower.contains("sub") {
+        11
+    } else if lower.contains("supersaw") || lower.contains("anthem") {
+        12
+    } else if lower.contains("acid") || lower.contains("303") {
+        13
+    } else if lower.contains("brass") || lower.contains("horn") || lower.contains("trumpet") {
+        14
+    } else if lower.contains("cello") || lower.contains("violin") || lower.contains("strings") {
+        15
+    } else {
+        0
+    }
+}
+
+/// Physical modal concert marimba / chonta wood bar synthesizer (C4 = 261.6256 Hz).
+///
+/// Models an undercut rosewood/chonta bar coupled to a tuned Helmholtz tube resonator:
+/// - Fundamental (1.000 * f0): warm tubular bloom with 0.62 s decay
+/// - 1st tuned overtone (3.980 * f0): iconic two-octave wooden ring (0.14 s decay)
+/// - 2nd overtone (9.900 * f0): woody mallet articulation (0.030 s decay)
+/// - 3rd overtone (17.20 * f0): brief hardwood contact transient (0.010 s decay)
+/// - Yarn/rubber mallet impact noise bandpass-filtered around 1.9 kHz (3.5 ms tau)
+pub fn generate_wood_marimba_c4(sample_rate: f32) -> SampleBuffer {
+    let sr = sample_rate.max(8000.0);
+    let duration_secs = 1.85_f32;
+    let num_samples = (sr * duration_secs) as usize;
+    let f0: f32 = 261.6256; // C4 (MIDI 60)
+
+    let mut left = Vec::with_capacity(num_samples);
+    let mut right = Vec::with_capacity(num_samples);
+
+    // Tuned undercut bar partials: (ratio, amp, decay_tau_s, stereo_pan_bias)
+    // Stereo biases sum symmetrically so L/R RMS stays within < 0.15 dB.
+    let partials: [(f32, f32, f32, f32); 5] = [
+        (1.000, 1.000, 0.620, 0.00),
+        (1.002, 0.140, 0.480, 0.04),  // subtle resonator tube beating
+        (3.980, 0.360, 0.145, -0.05), // 2-octave undercut wood harmonic
+        (9.900, 0.115, 0.030, 0.06),  // wooden bar knock overtone
+        (17.20, 0.045, 0.011, -0.05), // mallet surface spark
+    ];
+
+    // Simple 2-pole resonant bandpass for mallet impact noise around 1950 Hz
+    let bp_freq = 1950.0_f32.min(sr * 0.35);
+    let bp_w = 2.0 * std::f32::consts::PI * bp_freq / sr;
+    let bp_q = 2.2_f32;
+    let bp_alpha = bp_w.sin() / (2.0 * bp_q);
+    let b0 = bp_alpha / (1.0 + bp_alpha);
+    let b2 = -bp_alpha / (1.0 + bp_alpha);
+    let a1 = (-2.0 * bp_w.cos()) / (1.0 + bp_alpha);
+    let a2 = (1.0 - bp_alpha) / (1.0 + bp_alpha);
+    let mut x1 = 0.0_f32;
+    let mut x2 = 0.0_f32;
+    let mut y1 = 0.0_f32;
+    let mut y2 = 0.0_f32;
+    let mut rng_state: u32 = 0x7E90_1A5B;
+
+    let mut max_peak = 0.0_f32;
+    for i in 0..num_samples {
+        let t = i as f32 / sr;
+        // 1.2 ms smooth mallet contact rise + soft tube coupling bloom
+        let attack = (t / 0.0012).min(1.0);
+        let tube_bloom = 0.86 + 0.14 * (1.0 - (-t / 0.014).exp());
+        // Smooth tail fade out in the last 80 ms to prevent loop/end clicks
+        let tail_fade = if t > duration_secs - 0.08 {
+            ((duration_secs - t) / 0.08).clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+
+        let mut acc_l = 0.0_f32;
+        let mut acc_r = 0.0_f32;
+
+        for (idx, &(ratio, amp, tau, pan)) in partials.iter().enumerate() {
+            let freq = f0 * ratio;
+            if freq >= sr * 0.46 {
+                continue;
+            }
+            let env = (-t / tau).exp() * if idx == 0 { tube_bloom } else { 1.0 };
+            let phase_l = 2.0 * std::f32::consts::PI * freq * t;
+            // Tiny micro-phase offset (alternating sign per partial) for natural stereo wood body
+            let phase_offset = if idx % 2 == 0 { 0.09 } else { -0.09 };
+            let phase_r = phase_l + phase_offset;
+            let s_l = phase_l.sin() * amp * env * (1.0 - pan * 0.5);
+            let s_r = phase_r.sin() * amp * env * (1.0 + pan * 0.5);
+            acc_l += s_l;
+            acc_r += s_r;
+        }
+
+        // Yarn/rubber mallet impact noise burst (bandpass 1.95 kHz, tau 3.5 ms)
+        rng_state = rng_state.wrapping_mul(1664525).wrapping_add(1013904223);
+        let white = ((rng_state >> 9) as f32 / ((1u32 << 23) as f32)) * 2.0 - 1.0;
+        let bp_out = b0 * white + b2 * x2 - a1 * y1 - a2 * y2;
+        x2 = x1;
+        x1 = white;
+        y2 = y1;
+        y1 = bp_out;
+        let mallet_env = (-t / 0.0038).exp();
+        let mallet_hit = bp_out * mallet_env * 0.24;
+
+        let out_l = (acc_l + mallet_hit) * attack * tail_fade;
+        let out_r = (acc_r + mallet_hit * 0.98) * attack * tail_fade;
+        max_peak = max_peak.max(out_l.abs()).max(out_r.abs());
+        left.push(out_l);
+        right.push(out_r);
+    }
+
+    if max_peak > 1e-6 {
+        let scale = 0.86 / max_peak;
+        for s in &mut left {
+            *s *= scale;
+        }
+        for s in &mut right {
+            *s *= scale;
+        }
+    }
+
+    let mut buf = SampleBuffer::new_stereo(left, right, sr, 60);
+    buf.name = "Chonta Wood Marimba".to_string();
+    buf
+}
+
 pub fn is_dedicated_dsp_preset(prompt: &str) -> bool {
     let lower = prompt.trim().to_lowercase();
     lower.is_empty()
+        || lower.contains("marimba")
+        || lower.contains("chonta")
+        || lower.contains("mallet")
+        || lower.contains("balafon")
+        || lower.contains("xylophone")
         || lower.contains("piano")
         || lower.contains("grand")
         || lower.contains("reese")
@@ -163,6 +375,8 @@ pub fn generate_sample_from_prompt_with_backend(
         || lower.contains("grand")
     {
         (generate_grand_piano_c4(sample_rate), "Physical-Modal-Piano")
+    } else if lower.contains("marimba") || lower.contains("chonta") || lower.contains("mallet") || lower.contains("balafon") || lower.contains("xylophone") {
+        (generate_wood_marimba_c4(sample_rate), "Physical-Modal-Marimba")
     } else if lower.contains("reese") {
         (
             generate_neuro_reese_bass(sample_rate),

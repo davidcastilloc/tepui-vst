@@ -24,7 +24,9 @@ pub use cloudflare::{
     MAX_DAILY_FREE_POOL_NEURONS, PRESET_GENERATION_CREDIT_COST, WAV_SAMPLE_GENERATION_CREDIT_COST,
 };
 pub use fallback_synth::{
-    generate_grand_piano_c4, generate_sample_from_prompt, generate_sample_from_prompt_with_backend,
+    base_timbre_from_str, base_timbre_name, base_timbre_prompt, generate_grand_piano_c4,
+    generate_sample_from_prompt, generate_sample_from_prompt_with_backend,
+    generate_wood_marimba_c4, BASE_TIMBRE_COUNT, BASE_TIMBRE_NAMES,
 };
 pub use npu_synth::{
     extract_midi_note_from_prompt, generate_neural_spectral_sample, generate_sample_with_cache,
@@ -544,4 +546,55 @@ mod tests {
         assert!(sys_msg.contains("arp_mode=0"));
         assert!(sys_msg.contains("3.98"));
     }
+
+    #[test]
+    fn test_wood_marimba_physical_modal_engine_spectrum_and_stereo_balance() {
+        let sr = 44100.0_f32;
+        let (buf, backend) = generate_sample_from_prompt_with_backend("Chonta Wood Marimba C4", sr);
+        assert_eq!(backend, "Physical-Modal-Marimba");
+        assert_eq!(buf.root_note, 60);
+        assert!(buf.len() >= (sr * 1.5) as usize);
+
+        let mut peak = 0.0_f32;
+        let mut sum_l = 0.0_f64;
+        let mut sum_r = 0.0_f64;
+        for (&l, &r) in buf.left.iter().zip(buf.right.iter()) {
+            assert!(l.is_finite() && r.is_finite());
+            peak = peak.max(l.abs()).max(r.abs());
+            sum_l += (l as f64) * (l as f64);
+            sum_r += (r as f64) * (r as f64);
+        }
+        assert!(peak > 0.70 && peak <= 0.90, "expected normalized marimba peak, got {peak}");
+
+        let rms_l = (sum_l / buf.len() as f64).sqrt();
+        let rms_r = (sum_r / buf.len() as f64).sqrt();
+        let lr_db = 20.0 * (rms_l / rms_r.max(1e-12)).log10().abs();
+        assert!(lr_db < 0.35, "marimba L/R stereo imbalance too high: {lr_db:.3} dB");
+
+        // Anti-door-knock check: bar must sustain musically at 250..400 ms
+        let s_start = (sr * 0.25) as usize;
+        let s_end = (sr * 0.40) as usize;
+        let tail_rms = (buf.left[s_start..s_end]
+            .iter()
+            .map(|&x| (x as f64) * (x as f64))
+            .sum::<f64>()
+            / (s_end - s_start) as f64)
+            .sqrt();
+        assert!(tail_rms > 0.08, "marimba bar decayed too fast (door-knock): tail_rms={tail_rms:.4}");
+    }
+
+    #[test]
+    fn test_base_timbre_catalog_all_models_synthesize_cleanly() {
+        assert_eq!(base_timbre_prompt(0), None);
+        assert_eq!(base_timbre_from_str("Chonta Wood Marimba"), 1);
+        assert_eq!(base_timbre_from_str("sub 808"), 11);
+        for idx in 1..BASE_TIMBRE_COUNT {
+            let prompt = base_timbre_prompt(idx).expect("model index must have prompt");
+            let buf = generate_sample_from_prompt(prompt, 44100.0);
+            assert!(!buf.is_empty(), "empty buffer for base_timbre {idx} ({prompt})");
+            let peak = buf.left.iter().fold(0.0_f32, |acc, &x| acc.max(x.abs()));
+            assert!(peak > 0.1, "near-silent buffer for base_timbre {idx} ({prompt})");
+        }
+    }
+
 }

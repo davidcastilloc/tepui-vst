@@ -853,6 +853,10 @@ pub struct SamplerParams {
     /// Modo de afinación / micro-afinación (0=12-TET, 1=Just, 2=Pythagorean, 3=Scala)
     #[id = "tuning_mode"]
     pub tuning_mode: IntParam,
+
+    /// Physical/wavetable base timbre core (0=Custom/Prompt, 1=Chonta Wood Marimba .. 15=Cello Strings)
+    #[id = "base_timbre"]
+    pub base_timbre: IntParam,
 }
 
 impl Default for SamplerParams {
@@ -1165,6 +1169,19 @@ impl SamplerParams {
                 0,
                 IntRange::Linear { min: 0, max: 3 },
             ),
+
+            base_timbre: IntParam::new(
+                "Base Timbre",
+                0,
+                IntRange::Linear {
+                    min: 0,
+                    max: i32::from(ai_bridge::BASE_TIMBRE_COUNT - 1),
+                },
+            )
+            .with_value_to_string(Arc::new(|v| {
+                ai_bridge::base_timbre_name(v.clamp(0, i32::from(ai_bridge::BASE_TIMBRE_COUNT - 1)) as u8)
+                    .to_string()
+            })),
         }
     }
 
@@ -1286,6 +1303,7 @@ pub struct LiveParamStore {
     // 7. Micro-Afinación (.scl), Modo Acorde/Rasgueo Llanero, Atenuversores Bipolares 5x5 y Exportación MIDI (.mid)
     pub tuning_mode: AtomicU32,
     pub chord_mode: AtomicU32,
+    pub base_timbre: AtomicU32,
     pub mod_matrix_weights: [AtomicU32; 25],
     pub arp_midi_exports_count: AtomicU32,
 
@@ -1395,6 +1413,7 @@ impl Default for LiveParamStore {
             wav_drag_exports_count: AtomicU32::new(0),
             tuning_mode: AtomicU32::new(0),
             chord_mode: AtomicU32::new(0),
+            base_timbre: AtomicU32::new(0),
             mod_matrix_weights: std::array::from_fn(|_| AtomicU32::new(1.0_f32.to_bits())),
             arp_midi_exports_count: AtomicU32::new(0),
             active_keyzones_mask: AtomicU32::new(0),
@@ -2441,6 +2460,19 @@ impl LiveParamStore {
     #[inline]
     pub fn get_chord_mode(&self) -> u8 {
         (self.chord_mode.load(Ordering::Relaxed).min(3)) as u8
+    }
+
+    pub fn set_base_timbre(&self, idx: u8) {
+        self.base_timbre.store(
+            u32::from(idx.min(ai_bridge::BASE_TIMBRE_COUNT - 1)),
+            Ordering::Relaxed,
+        );
+    }
+
+    pub fn get_base_timbre(&self) -> u8 {
+        self.base_timbre
+            .load(Ordering::Relaxed)
+            .min(u32::from(ai_bridge::BASE_TIMBRE_COUNT - 1)) as u8
     }
 
     #[inline]

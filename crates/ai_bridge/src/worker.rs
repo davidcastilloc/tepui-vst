@@ -392,6 +392,20 @@ impl AiWorker {
         });
     }
 
+    /// Non-blocking sample synthesis trigger safe to call from the real-time audio/param sync path.
+    pub fn try_request_sample_only(&self, prompt: String, sample_rate: f32) {
+        let epoch = self.invalidate_pending_cloud_spec();
+        self.active_prompt.store(Arc::new(prompt.clone()));
+        self.custom_wav_b64.store(Arc::new(None));
+        let _ = self.request_tx.send(GenerateRequest {
+            prompt,
+            sample_rate,
+            endpoint_url: None,
+            apply_cloud_params: false,
+            epoch,
+        });
+    }
+
     /// Decodifica un archivo WAV en memoria, lo calibra para Piano Roll (`Auto-Onset Trim` + `Auto-Pitch YIN`)
     /// y lo publica de forma atómica tanto para la UI como para el hilo de audio en tiempo real (0 bloqueos).
     pub fn load_wav_bytes(

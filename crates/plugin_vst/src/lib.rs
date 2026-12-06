@@ -79,6 +79,7 @@ struct LastDawParams {
     fx_mode: i32,
     chord_mode: i32,
     tuning_mode: i32,
+    base_timbre: i32,
 }
 
 impl LastDawParams {
@@ -122,6 +123,7 @@ impl LastDawParams {
             fx_mode: params.fx_mode.value(),
             chord_mode: params.chord_mode.value(),
             tuning_mode: params.tuning_mode.value(),
+            base_timbre: params.base_timbre.value(),
         }
     }
 }
@@ -671,6 +673,19 @@ impl Plugin for AiSamplerPlugin {
         if p_tuning != self.last_daw.tuning_mode {
             self.live_params.set_tuning_mode(p_tuning.clamp(0, 3) as u8);
             self.last_daw.tuning_mode = p_tuning;
+            daw_changed = true;
+        }
+
+        let p_timbre = self.params.base_timbre.value();
+        if p_timbre != self.last_daw.base_timbre {
+            let clamped_timbre = p_timbre.clamp(0, i32::from(ai_bridge::BASE_TIMBRE_COUNT - 1)) as u8;
+            self.live_params.set_base_timbre(clamped_timbre);
+            self.last_daw.base_timbre = p_timbre;
+            if let Some(prompt) = ai_bridge::base_timbre_prompt(clamped_timbre) {
+                self.live_params.allow_next_sample_root_note_sync(true);
+                let sr = self.sample_rate.max(8000.0);
+                self.ai_worker.try_request_sample_only(prompt.to_string(), sr);
+            }
             daw_changed = true;
         }
 

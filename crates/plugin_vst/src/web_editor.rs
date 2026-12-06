@@ -122,6 +122,9 @@ struct ParamValues {
     granular_mode: u8,
     wt_warp_mode: u8,
     fx_mode: u8,
+    chord_mode: u8,
+    tuning_mode: u8,
+    base_timbre: u8,
     arp_step_ratchets: [u8; 16],
     arp_step_octaves: [i8; 16],
     midi_cc_map: Vec<(u8, i32)>,
@@ -503,6 +506,9 @@ pub fn build_init_state_json(
             granular_mode: live_params.get_granular_mode(),
             wt_warp_mode: live_params.get_wt_warp_mode(),
             fx_mode: live_params.get_fx_mode(),
+            chord_mode: live_params.get_chord_mode(),
+            tuning_mode: live_params.get_tuning_mode(),
+            base_timbre: live_params.get_base_timbre(),
             arp_step_ratchets: live_params.get_arp_step_ratchets(),
             arp_step_octaves: live_params.get_arp_step_octaves(),
             midi_cc_map: live_params.export_midi_cc_map(),
@@ -603,6 +609,9 @@ pub fn build_telemetry_json(
             granular_mode: live_params.get_granular_mode(),
             wt_warp_mode: live_params.get_wt_warp_mode(),
             fx_mode: live_params.get_fx_mode(),
+            chord_mode: live_params.get_chord_mode(),
+            tuning_mode: live_params.get_tuning_mode(),
+            base_timbre: live_params.get_base_timbre(),
             arp_step_ratchets: live_params.get_arp_step_ratchets(),
             arp_step_octaves: live_params.get_arp_step_octaves(),
             midi_cc_map: live_params.export_midi_cc_map(),
@@ -1761,6 +1770,23 @@ fn handle_native_ipc_message_inner(
         }
     }
 
+    // 4a-basetimbre. Ultra-fast compact path: "base_timbre,<0..15>" (Physical/Wavetable Base Timbre Core)
+    let timbre_rest = trimmed
+        .strip_prefix("base_timbre,")
+        .or_else(|| trimmed.strip_prefix("base_timbre:"));
+    if let Some(rest) = timbre_rest {
+        let idx = ai_bridge::base_timbre_from_str(rest.trim());
+        live_params.set_base_timbre(idx);
+        if let Some(prompt) = ai_bridge::base_timbre_prompt(idx) {
+            live_params.allow_next_sample_root_note_sync(true);
+            let sr = f32::from_bits(sample_rate.load(Ordering::Relaxed)).max(8000.0);
+            ai_worker.request_sample_only(prompt.to_string(), sr, None);
+        }
+        live_params.bump_gui_param_sync();
+        live_params.bump_revision();
+        return;
+    }
+
     // 4a-moddepth. Ultra-fast compact path: "moddepth,<cellIdx>,<-1.0..1.0>" (Bipolar 5x5 Mod Matrix Attenuverter)
     let moddepth_rest = trimmed
         .strip_prefix("moddepth,")
@@ -1969,6 +1995,18 @@ fn handle_native_ipc_message_inner(
             ott_amount: Option<f32>,
             lfo_shape: Option<i32>,
             macros: Option<[f32; 4]>,
+            fm_from_b: Option<f32>,
+            osc_b_level: Option<f32>,
+            wt_warp_mode: Option<u8>,
+            env2_target: Option<u8>,
+            env2_depth: Option<f32>,
+            env_curve: Option<f32>,
+            glide_mode: Option<u8>,
+            granular_mode: Option<u8>,
+            fx_mode: Option<u8>,
+            chord_mode: Option<u8>,
+            tuning_mode: Option<u8>,
+            base_timbre: Option<u8>,
         }
         if let Ok(p) = serde_json::from_str::<PresetApplyPayload>(json_str.trim()) {
             if let Some(v) = p.attack {
@@ -2044,6 +2082,41 @@ fn handle_native_ipc_message_inner(
                 for (i, val) in m.iter().enumerate() {
                     live_params.set_macro(i, val.clamp(0.0, 1.0));
                 }
+            }
+            if let Some(v) = p.fm_from_b {
+                live_params.set_fm_from_b(v.clamp(0.0, 1.0));
+            }
+            if let Some(v) = p.osc_b_level {
+                live_params.set_osc_b_level(v.clamp(0.0, 1.0));
+            }
+            if let Some(v) = p.wt_warp_mode {
+                live_params.set_wt_warp_mode(v.min(3));
+            }
+            if p.env2_target.is_some() || p.env2_depth.is_some() {
+                let target = p.env2_target.unwrap_or_else(|| live_params.get_env2_target()).min(4);
+                let depth = p.env2_depth.unwrap_or_else(|| live_params.get_env2_depth()).clamp(-1.0, 1.0);
+                live_params.set_env2_params(target, depth);
+            }
+            if let Some(v) = p.env_curve {
+                live_params.set_env_curve(v.clamp(-1.0, 1.0));
+            }
+            if let Some(v) = p.glide_mode {
+                live_params.set_glide_mode(v.min(2));
+            }
+            if let Some(v) = p.granular_mode {
+                live_params.set_granular_mode(v.min(2));
+            }
+            if let Some(v) = p.fx_mode {
+                live_params.set_fx_mode(v.min(3));
+            }
+            if let Some(v) = p.chord_mode {
+                live_params.set_chord_mode(v.min(5));
+            }
+            if let Some(v) = p.tuning_mode {
+                live_params.set_tuning_mode(v.min(3));
+            }
+            if let Some(v) = p.base_timbre {
+                live_params.set_base_timbre(v.min(ai_bridge::BASE_TIMBRE_COUNT - 1));
             }
             if let Some(prompt) = p.prompt {
                 if !prompt.trim().is_empty() {
@@ -2616,6 +2689,13 @@ pub fn sync_host_daw_changed_params(
         setter.begin_set_parameter(&params.tuning_mode);
         setter.set_parameter(&params.tuning_mode, live_tuning);
         setter.end_set_parameter(&params.tuning_mode);
+    }
+
+    let live_timbre = i32::from(live_params.get_base_timbre());
+    if params.base_timbre.value() != live_timbre {
+        setter.begin_set_parameter(&params.base_timbre);
+        setter.set_parameter(&params.base_timbre, live_timbre);
+        setter.end_set_parameter(&params.base_timbre);
     }
 }
 
@@ -3323,6 +3403,7 @@ pub fn sync_single_daw_param_to_live(
         "fx_mode" => live_params.set_fx_mode(params.fx_mode.value().clamp(0, 3) as u8),
         "chord_mode" => live_params.set_chord_mode(params.chord_mode.value().clamp(0, 5) as u8),
         "tuning_mode" => live_params.set_tuning_mode(params.tuning_mode.value().clamp(0, 3) as u8),
+        "base_timbre" => live_params.set_base_timbre(params.base_timbre.value().clamp(0, i32::from(ai_bridge::BASE_TIMBRE_COUNT - 1)) as u8),
         _ => return false,
     }
     true
@@ -3369,6 +3450,7 @@ pub fn sync_all_daw_params_to_live(params: &SamplerParams, live_params: &LivePar
         "fx_mode",
         "chord_mode",
         "tuning_mode",
+        "base_timbre",
     ] {
         sync_single_daw_param_to_live(id, params, live_params);
     }
@@ -4414,7 +4496,7 @@ mod tests {
 
         for id in [
             "osc_b_level", "wt_warp_mode", "env2_target", "env2_depth", "env_curve",
-            "glide_mode", "granular_mode", "fx_mode", "chord_mode", "tuning_mode",
+            "glide_mode", "granular_mode", "fx_mode", "chord_mode", "tuning_mode", "base_timbre",
         ] {
             assert!(
                 sync_single_daw_param_to_live(id, &params, &live),
