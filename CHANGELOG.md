@@ -2,6 +2,17 @@
 
 Todos los cambios notables en **TEPUI // Gran Sabana Sonic Lab** se documentan automáticamente en este archivo siguiendo [Conventional Commits](https://www.conventionalcommits.org/) y [Semantic Versioning](https://semver.org/).
 
+## [1.31.0](https://github.com/davidcastilloc/tepui-vst/compare/v1.30.0...v1.31.0) (2026-12-06)
+
+### Nuevas Funcionalidades (Features)
+
+* **dsp,vst3:** add physical wood marimba modal engine and base_timbre param ([c77d185](https://github.com/davidcastilloc/tepui-vst/commit/c77d1852c7f3fb83ba75c22c64e8f3f16dbd8267))
+* **presets:** add OTA and local JSON preset catalog with physical units and mod_routes ([17c8bad](https://github.com/davidcastilloc/tepui-vst/commit/17c8badd66004c385bb8b045c638b05d168c55c2))
+
+# Changelog
+
+Todos los cambios notables en **TEPUI // Gran Sabana Sonic Lab** se documentan automáticamente en este archivo siguiendo [Conventional Commits](https://www.conventionalcommits.org/) y [Semantic Versioning](https://semver.org/).
+
 ## [1.30.0](https://github.com/davidcastilloc/tepui-vst/compare/v1.29.0...v1.30.0) (2026-12-06)
 
 ### Nuevas Funcionalidades (Features)
