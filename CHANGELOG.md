@@ -2,6 +2,16 @@
 
 Todos los cambios notables en **TEPUI // Gran Sabana Sonic Lab** se documentan automáticamente en este archivo siguiendo [Conventional Commits](https://www.conventionalcommits.org/) y [Semantic Versioning](https://semver.org/).
 
+## [1.30.0](https://github.com/davidcastilloc/tepui-vst/compare/v1.29.0...v1.30.0) (2026-12-06)
+
+### Nuevas Funcionalidades (Features)
+
+* **ai:** add physical Hz/ms, anti-muffle, Arp-OFF, and marimba modal guardrails to Cloudflare system prompts ([b9445e7](https://github.com/davidcastilloc/tepui-vst/commit/b9445e70d651de7bd0e5d193fabae09a66579b9c))
+
+# Changelog
+
+Todos los cambios notables en **TEPUI // Gran Sabana Sonic Lab** se documentan automáticamente en este archivo siguiendo [Conventional Commits](https://www.conventionalcommits.org/) y [Semantic Versioning](https://semver.org/).
+
 ## [1.29.0](https://github.com/davidcastilloc/tepui-vst/compare/v1.28.8...v1.29.0) (2026-12-06)
 
 ### Nuevas Funcionalidades (Features)
