@@ -1,6 +1,6 @@
 [package]
 name = "xtask"
-version = "1.28.3"
+version = "1.28.4"
 edition = "2021"
 license = "MIT"
 description = "Build, bundle, install, and scaffold VST3/CLAP/Standalone audio plugins"

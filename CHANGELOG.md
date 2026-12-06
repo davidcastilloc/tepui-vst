@@ -2,6 +2,16 @@
 
 Todos los cambios notables en **TEPUI // Gran Sabana Sonic Lab** se documentan automáticamente en este archivo siguiendo [Conventional Commits](https://www.conventionalcommits.org/) y [Semantic Versioning](https://semver.org/).
 
+## [1.28.4](https://github.com/davidcastilloc/tepui-vst/compare/v1.28.3...v1.28.4) (2026-12-06)
+
+### Correcciones de Errores (Bug Fixes)
+
+* **presets:** prevent stale async cloud specs from overwriting presets and manual edits ([43b34dc](https://github.com/davidcastilloc/tepui-vst/commit/43b34dc6aba3ebf837b945413262792937171165))
+
+# Changelog
+
+Todos los cambios notables en **TEPUI // Gran Sabana Sonic Lab** se documentan automáticamente en este archivo siguiendo [Conventional Commits](https://www.conventionalcommits.org/) y [Semantic Versioning](https://semver.org/).
+
 ## [1.28.3](https://github.com/davidcastilloc/tepui-vst/compare/v1.28.2...v1.28.3) (2026-12-04)
 
 ### Correcciones de Errores (Bug Fixes)
