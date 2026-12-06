@@ -8,7 +8,7 @@
 
 use std::any::Any;
 use std::borrow::Cow;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
 
 use ai_bridge::AiWorker;
@@ -320,18 +320,21 @@ impl WebViewEditor {
 #[cfg(windows)]
 pub use base_plugin_webview::win32_pump;
 struct WebEditorHandle {
+    #[cfg(not(windows))]
     _webview: Rc<WebView>,
+    #[cfg(not(windows))]
     _web_context: wry::WebContext,
     #[cfg(windows)]
     parent_hwnd: win32_pump::HWND,
+    alive: Arc<AtomicBool>,
 }
 
 impl Drop for WebEditorHandle {
     fn drop(&mut self) {
+        self.alive.store(false, Ordering::SeqCst);
         #[cfg(windows)]
         unsafe {
-            win32_pump::remove_active_webview(self.parent_hwnd);
-            win32_pump::KillTimer(self.parent_hwnd, win32_pump::TIMER_ID);
+            win32_pump::teardown_editor_window(self.parent_hwnd);
         }
     }
 }
@@ -2553,12 +2556,8 @@ impl Editor for WebViewEditor {
         #[cfg(windows)]
         let win_hwnd_usize = win_hwnd as usize;
 
-        #[cfg(windows)]
-        if !win_hwnd.is_null() {
-            unsafe {
-                win32_pump::apply_window_icon_png(win_hwnd, include_bytes!("../ui/tepui-icon.png"));
-            }
-        }
+        let alive = Arc::new(AtomicBool::new(true));
+        let alive_ipc = Arc::clone(&alive);
 
         let gui_midi_tx = self.gui_midi_tx.clone();
         let params = self.params.clone();
@@ -2590,10 +2589,11 @@ impl Editor for WebViewEditor {
                     .unwrap_or_else(|_| std::env::temp_dir());
                 base.join("Tepui").join(format!("WebView2_{}", std::env::current_exe().ok().and_then(|p| p.file_stem().map(|s| s.to_string_lossy().into_owned())).unwrap_or_else(|| "Studio".to_string())))
             });
-        let _ = std::fs::create_dir_all(&webview_data_dir);
-        let mut web_context = wry::WebContext::new(Some(webview_data_dir));
-        let builder = WebViewBuilder::with_web_context(&mut web_context)
-            .with_background_color((12, 14, 18, 255));
+        let build_and_mount = move || -> Option<(Rc<WebView>, wry::WebContext)> {
+            let _ = std::fs::create_dir_all(&webview_data_dir);
+            let mut web_context = wry::WebContext::new(Some(webview_data_dir));
+            let builder = WebViewBuilder::with_web_context(&mut web_context)
+                .with_background_color((12, 14, 18, 255));
 
         let builder = builder
                     .with_custom_protocol("tepui".into(), move |_webview_id, req: Request<Vec<u8>>| {
@@ -3014,6 +3014,9 @@ impl Editor for WebViewEditor {
                         }
                     "#)
                     .with_ipc_handler(move |req| {
+                        if !alive_ipc.load(Ordering::SeqCst) {
+                            return;
+                        }
                         if let Some((rw, rh)) = parse_resize_ipc(req.body()) {
                             size_w_ipc.store(rw, Ordering::Relaxed);
                             size_h_ipc.store(rh, Ordering::Relaxed);
@@ -3056,78 +3059,92 @@ impl Editor for WebViewEditor {
                         eprintln!("[TEPUI WEBVIEW LOAD] {} url: {}", ev_str, url);
                     });
 
-        match builder.build_as_child(&native_window) {
-            Ok(webview) => {
-                let webview = Rc::new(webview);
-                #[cfg(windows)]
-                if !win_hwnd.is_null() {
-                    win32_pump::register_active_webview(win32_pump::ActiveResizeState {
-                        hwnd: win_hwnd,
-                        track_hwnd: unsafe { win32_pump::setup_resizable_window(win_hwnd, w, h) },
-                        webview: Rc::clone(&webview),
-                        size_w: size_w_reg,
-                        size_h: size_h_reg,
-                        last_w: w as i32,
-                        last_h: h as i32,
-                    });
-                    unsafe {
+            match builder.build_as_child(&native_window) {
+                Ok(webview) => {
+                    let webview = Rc::new(webview);
+                    let cur_url = webview.url().unwrap_or_default();
+                    println!(
+                        "[TEPUI WEBVIEW] WebView Serverless 0-lag incrustado exitosamente! URL: {}",
+                        cur_url
+                    );
+
+                    let bounds = Rect {
+                        position: LogicalPosition::new(0.0, 0.0).into(),
+                        size: LogicalSize::new(w as f64, h as f64).into(),
+                    };
+                    if let Err(e) = webview.set_bounds(bounds) {
+                        eprintln!("[TEPUI WEBVIEW] Error al configurar bounds: {:?}", e);
+                    }
+                    let _ = webview.focus();
+                    Some((webview, web_context))
+                }
+                Err(e) => {
+                    eprintln!("[TEPUI WEBVIEW] Error creando WebView hijo en DAW: {:?}", e);
+                    None
+                }
+            }
+        };
+
+        #[cfg(windows)]
+        {
+            if win_hwnd.is_null() {
+                return Box::new(());
+            }
+            let alive_init = Arc::clone(&alive);
+            unsafe {
+                win32_pump::schedule_deferred_init(
+                    win_hwnd,
+                    Arc::clone(&alive),
+                    Box::new(move || {
+                        if !alive_init.load(Ordering::SeqCst) || win32_pump::IsWindow(win_hwnd) == 0
+                        {
+                            return None;
+                        }
+                        win32_pump::apply_window_icon_png(
+                            win_hwnd,
+                            include_bytes!("../ui/tepui-icon.png"),
+                        );
+                        let (webview, web_context) = build_and_mount()?;
+                        if !alive_init.load(Ordering::SeqCst) || win32_pump::IsWindow(win_hwnd) == 0
+                        {
+                            return None;
+                        }
+                        win32_pump::register_active_webview(win32_pump::ActiveResizeState {
+                            hwnd: win_hwnd,
+                            track_hwnd: win32_pump::setup_resizable_window(win_hwnd, w, h),
+                            webview: Rc::clone(&webview),
+                            size_w: size_w_reg,
+                            size_h: size_h_reg,
+                            last_w: w as i32,
+                            last_h: h as i32,
+                        });
                         win32_pump::SetTimer(
                             win_hwnd,
                             win32_pump::TIMER_ID,
-                            12,
+                            33,
                             Some(win32_pump::timer_pump_proc),
                         );
-                    }
-                }
-                let cur_url = webview.url().unwrap_or_default();
-                println!(
-                    "[TEPUI WEBVIEW] WebView Serverless 0-lag incrustado exitosamente! URL: {}",
-                    cur_url
+                        Some(win32_pump::MountedWebView {
+                            webview,
+                            web_context,
+                        })
+                    }),
                 );
-
-                let bounds = Rect {
-                    position: LogicalPosition::new(0.0, 0.0).into(),
-                    size: LogicalSize::new(w as f64, h as f64).into(),
-                };
-                if let Err(e) = webview.set_bounds(bounds) {
-                    eprintln!("[TEPUI WEBVIEW] Error al configurar bounds: {:?}", e);
-                }
-                let _ = webview.focus();
-
-                #[cfg(windows)]
-                if !win_hwnd.is_null() {
-                    unsafe {
-                        let mut msg: win32_pump::MSG = std::mem::zeroed();
-                        let mut initial_drain = 0;
-                        while win32_pump::PeekMessageW(
-                            &mut msg,
-                            std::ptr::null_mut(),
-                            0,
-                            0,
-                            win32_pump::PM_REMOVE,
-                        ) != 0
-                        {
-                            win32_pump::TranslateMessage(&msg);
-                            win32_pump::DispatchMessageW(&msg);
-                            initial_drain += 1;
-                            if initial_drain >= 32 {
-                                break;
-                            }
-                        }
-                    }
-                }
-
-                Box::new(WebEditorHandle {
-                    _webview: webview,
-                    _web_context: web_context,
-                    #[cfg(windows)]
-                    parent_hwnd: win_hwnd,
-                })
             }
-            Err(e) => {
-                eprintln!("[TEPUI WEBVIEW] Error creando WebView hijo en DAW: {:?}", e);
-                Box::new(())
-            }
+            Box::new(WebEditorHandle {
+                parent_hwnd: win_hwnd,
+                alive,
+            })
+        }
+
+        #[cfg(not(windows))]
+        match build_and_mount() {
+            Some((webview, web_context)) => Box::new(WebEditorHandle {
+                _webview: webview,
+                _web_context: web_context,
+                alive,
+            }),
+            None => Box::new(()),
         }
     }
 
