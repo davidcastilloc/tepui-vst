@@ -2,6 +2,16 @@
 
 Todos los cambios notables en **TEPUI // Gran Sabana Sonic Lab** se documentan automáticamente en este archivo siguiendo [Conventional Commits](https://www.conventionalcommits.org/) y [Semantic Versioning](https://semver.org/).
 
+## [1.28.5](https://github.com/davidcastilloc/tepui-vst/compare/v1.28.4...v1.28.5) (2026-12-06)
+
+### Correcciones de Errores (Bug Fixes)
+
+* **webview:** defer Win32 WebView2 mount out of IPlugView::attached and remove re-entrant pumps ([fa0272a](https://github.com/davidcastilloc/tepui-vst/commit/fa0272aafbb5814b50de8ffe3b1c462b7030c260))
+
+# Changelog
+
+Todos los cambios notables en **TEPUI // Gran Sabana Sonic Lab** se documentan automáticamente en este archivo siguiendo [Conventional Commits](https://www.conventionalcommits.org/) y [Semantic Versioning](https://semver.org/).
+
 ## [1.28.4](https://github.com/davidcastilloc/tepui-vst/compare/v1.28.3...v1.28.4) (2026-12-06)
 
 ### Correcciones de Errores (Bug Fixes)

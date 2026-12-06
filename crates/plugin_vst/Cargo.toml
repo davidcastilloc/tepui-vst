@@ -1,6 +1,6 @@
 [package]
 name = "plugin_vst"
-version = "1.28.4"
+version = "1.28.5"
 edition = "2021"
 license = "MIT"
 authors = ["Gran Sabana Sonic Lab <contact@gransabana.audio>"]
