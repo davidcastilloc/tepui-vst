@@ -2,6 +2,17 @@
 
 Todos los cambios notables en **TEPUI // Gran Sabana Sonic Lab** se documentan automáticamente en este archivo siguiendo [Conventional Commits](https://www.conventionalcommits.org/) y [Semantic Versioning](https://semver.org/).
 
+## [1.28.7](https://github.com/davidcastilloc/tepui-vst/compare/v1.28.6...v1.28.7) (2026-12-06)
+
+### Correcciones de Errores (Bug Fixes)
+
+* **dsp:** smooth retrigger anti-click attack and balance stereo reverb comb spread ([6c98c1c](https://github.com/davidcastilloc/tepui-vst/commit/6c98c1cc06ec72b6804a0ed62405c420e2e77b19))
+* **ui,presets:** keep 1250 presets in tune with Arp OFF, eliminate FOUC, and show build/instance badge ([f9b963c](https://github.com/davidcastilloc/tepui-vst/commit/f9b963ceb24226ea426e4019d6e5253d3f281b4c))
+
+# Changelog
+
+Todos los cambios notables en **TEPUI // Gran Sabana Sonic Lab** se documentan automáticamente en este archivo siguiendo [Conventional Commits](https://www.conventionalcommits.org/) y [Semantic Versioning](https://semver.org/).
+
 ## [1.28.6](https://github.com/davidcastilloc/tepui-vst/compare/v1.28.5...v1.28.6) (2026-12-06)
 
 ### Correcciones de Errores (Bug Fixes)

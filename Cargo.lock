@@ -58,7 +58,7 @@ dependencies = [
 
 [[package]]
 name = "ai_bridge"
-version = "1.28.6"
+version = "1.28.7"
 dependencies = [
  "arc-swap",
  "crossbeam-channel",
@@ -3123,7 +3123,7 @@ checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 
 [[package]]
 name = "plugin_vst"
-version = "1.28.6"
+version = "1.28.7"
 dependencies = [
  "ai_bridge",
  "arc-swap",
@@ -3853,7 +3853,7 @@ dependencies = [
 
 [[package]]
 name = "synth_core"
-version = "1.28.6"
+version = "1.28.7"
 dependencies = [
  "arc-swap",
  "dsp_core",
@@ -5100,7 +5100,7 @@ checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
 
 [[package]]
 name = "xtask"
-version = "1.28.6"
+version = "1.28.7"
 dependencies = [
  "nih_plug_xtask",
 ]
