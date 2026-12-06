@@ -197,9 +197,9 @@ impl StereoFxRack {
             ],
             comb_r: [
                 CombFilter::new(COMB_BASE_TUNINGS_44K[0] + STEREO_SPREAD_44K, sr),
-                CombFilter::new(COMB_BASE_TUNINGS_44K[1] + STEREO_SPREAD_44K, sr),
+                CombFilter::new(COMB_BASE_TUNINGS_44K[1].saturating_sub(STEREO_SPREAD_44K), sr),
                 CombFilter::new(COMB_BASE_TUNINGS_44K[2] + STEREO_SPREAD_44K, sr),
-                CombFilter::new(COMB_BASE_TUNINGS_44K[3] + STEREO_SPREAD_44K, sr),
+                CombFilter::new(COMB_BASE_TUNINGS_44K[3].saturating_sub(STEREO_SPREAD_44K), sr),
             ],
             allpass_l: [
                 AllPassFilter::new(ALLPASS_BASE_TUNINGS_44K[0], sr),
@@ -207,7 +207,7 @@ impl StereoFxRack {
             ],
             allpass_r: [
                 AllPassFilter::new(ALLPASS_BASE_TUNINGS_44K[0] + STEREO_SPREAD_44K, sr),
-                AllPassFilter::new(ALLPASS_BASE_TUNINGS_44K[1] + STEREO_SPREAD_44K, sr),
+                AllPassFilter::new(ALLPASS_BASE_TUNINGS_44K[1].saturating_sub(STEREO_SPREAD_44K), sr),
             ],
             reverb_tail_energy: 0.0,
             drive_amount: 0.0,
@@ -642,4 +642,45 @@ mod tests {
             "FX:DELAY (mode 3) must produce a distinct stereo output from FX:CANYON (mode 0), got diff={diff}"
         );
     }
+
+    #[test]
+    fn test_all_fx_modes_preserve_stereo_lr_balance_symmetry() {
+        for mode in 0..=3u8 {
+            let mut fx = StereoFxRack::new(44100.0);
+            fx.set_fx_mode(mode);
+            fx.set_mix(0.45);
+            fx.set_drive(0.15);
+
+            // Broadband 4-note harmonic chord over 2.0 s (>1 full chorus LFO cycle) for true L/R symmetry audit
+            let n = 88200;
+            let mut l = vec![0.0_f32; n];
+            let mut r = vec![0.0_f32; n];
+            for i in 0..n {
+                let t = i as f32 / 44100.0;
+                let env = if t < 1.2 { (-t * 1.4).exp() } else { 0.0 };
+                let s = (
+                    (2.0 * std::f32::consts::PI * 220.0 * t).sin() * 0.25
+                    + (2.0 * std::f32::consts::PI * 329.63 * t).sin() * 0.22
+                    + (2.0 * std::f32::consts::PI * 440.0 * t).sin() * 0.18
+                    + (2.0 * std::f32::consts::PI * 659.25 * t).sin() * 0.14
+                ) * env;
+                l[i] = s;
+                r[i] = s;
+            }
+            fx.process_block(&mut l, &mut r);
+
+            let rms_l = (l.iter().map(|x| x * x).sum::<f32>() / n as f32).sqrt().max(1e-9);
+            let rms_r = (r.iter().map(|x| x * x).sum::<f32>() / n as f32).sqrt().max(1e-9);
+            let diff_db = (20.0 * (rms_l / rms_r).log10()).abs();
+            assert!(
+                diff_db <= 0.35,
+                "FX mode {} stereo L/R bias too large: {:.2} dB (rms_l={:.5}, rms_r={:.5})",
+                mode,
+                diff_db,
+                rms_l,
+                rms_r
+            );
+        }
+    }
 }
+

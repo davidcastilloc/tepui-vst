@@ -70,7 +70,8 @@ impl AdsrEnvelope {
     }
 
     pub fn set_parameters(&mut self, attack_s: f32, decay_s: f32, sustain: f32, release_s: f32) {
-        self.attack_s = attack_s.max(0.001);
+        // Rampa anti-click mínima de 1.5 ms para evitar saltos bruscos en plucks polifónicos rápidos
+        self.attack_s = attack_s.max(0.0015);
         self.decay_s = decay_s.max(0.001);
         self.sustain_level = sustain.clamp(0.0, 1.0);
         self.release_s = release_s.max(0.001);
@@ -112,12 +113,10 @@ impl AdsrEnvelope {
 
     /// Dispara la nota (Note On) reiniciando el ataque desde una articulación limpia
     pub fn note_on(&mut self) {
-        if self.stage != AdsrStage::Idle {
-            // Articulación limpia en re-disparo (ej. pasos del arpegiador sobre la misma nota)
-            self.current_value *= 0.12;
-        } else {
+        if self.stage == AdsrStage::Idle {
             self.current_value = 0.0;
         }
+        // Re-disparo continuo estilo analógico: retoma desde current_value sin salto abrupto a 0 (cero clicks)
         self.stage = AdsrStage::Attack;
     }
 
@@ -250,4 +249,28 @@ mod tests {
         env_punch.note_on_legato();
         assert!((env_punch.current_value() - before_legato).abs() < 1e-5);
     }
+
+    #[test]
+    fn test_rapid_retrigger_has_no_click_step_discontinuity() {
+        let mut env = AdsrEnvelope::new(44100.0);
+        env.set_parameters(0.001, 0.12, 0.7, 0.2);
+        env.note_on();
+
+        let mut prev = 0.0_f32;
+        let mut max_jump = 0.0_f32;
+        for i in 0..400 {
+            if i == 120 || i == 220 {
+                env.note_on();
+            }
+            let v = env.process_sample();
+            max_jump = max_jump.max((v - prev).abs());
+            prev = v;
+        }
+        assert!(
+            max_jump < 0.05,
+            "Rapid retrigger at min attack must be click-free (max_jump < 0.05), got {}",
+            max_jump
+        );
+    }
 }
+
