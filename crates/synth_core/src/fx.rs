@@ -483,19 +483,19 @@ impl StereoFxRack {
             if self.flutter_phase >= 2.0 * PI {
                 self.flutter_phase -= 2.0 * PI;
             }
-            let flutter = self.flutter_phase.sin() * 0.32;
+            let flutter = self.flutter_phase.sin() * 0.055;
 
             let cw = self.chorus_write;
             self.chorus_buf_l[cw] = dry_l;
             self.chorus_buf_r[cw] = dry_r;
 
             let tap_mod_l = if self.fx_mode == 2 {
-                (mod_l * 1.35 + flutter) * chorus_depth_samples
+                (mod_l * 0.55 + flutter) * chorus_depth_samples
             } else {
                 mod_l * chorus_depth_samples
             };
             let tap_mod_r = if self.fx_mode == 2 {
-                (mod_r * 1.35 - flutter) * chorus_depth_samples
+                (-mod_l * 0.55 - flutter) * chorus_depth_samples
             } else {
                 mod_r * chorus_depth_samples
             };

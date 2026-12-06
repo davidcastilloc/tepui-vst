@@ -163,6 +163,7 @@ pub struct Voice {
     // Motor Granular / Time-Stretching & Freeze (4 granos solapados con ventana Hann COLA, 0 asignaciones)
     pub granular_mode: u8, // 0 = Off, 1 = Granular Cloud, 2 = Granular Freeze
     grain_phases: [f32; 4],
+    grain_anchors: [f64; 4],
 
     // Motor Wavetable 3D + Super-Unison + Sub-Oscillator + OSC B (FM A<-B) + Custom Drawn Wavetable estilo Vital / Serum (0 asignaciones)
     pub wt_pos: f32,
@@ -212,6 +213,7 @@ impl Voice {
             region_override: SampleRegionOverride::default(),
             granular_mode: 0,
             grain_phases: [0.0, 0.25, 0.50, 0.75],
+            grain_anchors: [0.0; 4],
             wt_pos: 0.0,
             wt_warp: 0.0,
             wt_warp_mode: 0,
@@ -304,6 +306,7 @@ impl Voice {
             let (eff_start, _, _, _, _) = self.region_override.resolve(buffer);
             self.playback_pos = eff_start.max(buffer.start_sample) as f64;
             self.grain_phases = [0.0, 0.25, 0.50, 0.75];
+            self.grain_anchors = [self.playback_pos; 4];
             self.adsr.note_on();
             self.env2.note_on();
             self.filter_l.reset();
@@ -450,12 +453,10 @@ impl Voice {
         // Síntesis Granular / Time-Stretch & Freeze (4 granos solapados con ventana Hann COLA)
         if self.granular_mode > 0 && end_limit > eff_start + 64 {
             let region_span = (end_limit - eff_start) as f64;
-            let grain_len = (0.042 * self.sample_rate.max(8000.0) as f64)
-                .clamp(64.0, (region_span * 0.45).max(64.0));
-            let grain_step = (eff_playback_ratio / grain_len) as f32;
+            // Constant 75 ms real-time grain duration across all octaves prevents high-note AM sidebands.
+            let grain_dur_samples = (0.115 * self.sample_rate.max(8000.0) as f64).max(128.0);
+            let grain_phase_inc = (1.0 / grain_dur_samples) as f32;
             let anchor_base = if self.granular_mode == 2 {
-                // Modo Freeze: si la voz ya avanzó dentro de la muestra congela su posición actual;
-                // si acaba de dispararse en el inicio, salta al núcleo armónico (35% de la región).
                 if self.playback_pos > eff_start as f64 + 16.0 {
                     self.playback_pos
                 } else if loop_enabled && loop_end > loop_start + 32 {
@@ -467,32 +468,36 @@ impl Voice {
                 self.playback_pos
             };
 
-            const GRAIN_OFFSETS: [f64; 4] = [0.0, 0.17, 0.31, 0.47];
-            const GRAIN_PAN_L: [f32; 4] = [0.85, 0.62, 0.78, 0.55];
-            const GRAIN_PAN_R: [f32; 4] = [0.55, 0.78, 0.62, 0.85];
+            // Pitch-preserving COLA overlap-add granular synthesis:
+            // Each grain latches `anchor_base` on wrap and advances strictly at `eff_playback_ratio`
+            // samples/frame, keeping chromatic tuning exact while decoupling cloud/freeze playhead speed.
+            const GRAIN_PAN_L: [f32; 4] = [0.82, 0.60, 0.76, 0.58];
+            const GRAIN_PAN_R: [f32; 4] = [0.58, 0.76, 0.60, 0.82];
             let mut gran_l = 0.0_f32;
             let mut gran_r = 0.0_f32;
 
             for g in 0..4 {
-                let ph = (self.grain_phases[g] + grain_step * (1.0 + g as f32 * 0.015)).fract();
+                let next_ph = self.grain_phases[g] + grain_phase_inc;
+                if next_ph >= 1.0 || self.grain_anchors[g] < eff_start as f64 {
+                    self.grain_anchors[g] = anchor_base;
+                }
+                let ph = next_ph.fract();
                 self.grain_phases[g] = ph;
-                // Ventana Hann: w(ph) = 0.5 * (1 - cos(2*pi*ph))
+                // 4-grain Hann COLA window sums to a constant 2.0 (zero amplitude ripple)
                 let hann = 0.5 * (1.0 - (ph * std::f32::consts::TAU).cos());
-                let rel_offset = (ph as f64) * grain_len + GRAIN_OFFSETS[g] * grain_len;
+                let rel_samples = (ph as f64) * grain_dur_samples * eff_playback_ratio;
                 let g_pos = eff_start as f64
-                    + ((anchor_base - eff_start as f64 + rel_offset) % region_span.max(1.0));
+                    + (self.grain_anchors[g] - eff_start as f64 + rel_samples)
+                        .rem_euclid(region_span.max(1.0));
                 let gl = read_interpolated_sample(buffer, 0, g_pos, self.quality);
                 let gr = read_interpolated_sample(buffer, 1, g_pos, self.quality);
                 gran_l += gl * hann * GRAIN_PAN_L[g];
                 gran_r += gr * hann * GRAIN_PAN_R[g];
             }
-            if self.granular_mode == 2 {
-                raw_left = gran_l * 0.82;
-                raw_right = gran_r * 0.82;
-            } else {
-                raw_left = raw_left * 0.32 + gran_l * 0.68;
-                raw_right = raw_right * 0.32 + gran_r * 0.68;
-            }
+            // Pure pitch-accurate granular output (never blend off-speed 0.48x raw_left in mode 1)
+            let gran_gain = if self.granular_mode == 2 { 0.76 } else { 0.68 };
+            raw_left = gran_l * gran_gain;
+            raw_right = gran_r * gran_gain;
         }
 
         // Avanzar el puntero de lectura (en modo Freeze = 2 el cabezal permanece congelado;

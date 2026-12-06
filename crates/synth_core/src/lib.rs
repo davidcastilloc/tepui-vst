@@ -779,4 +779,112 @@ mod tests {
         assert!(fm_l.iter().all(|x| x.is_finite()));
         assert!(fm_r.iter().all(|x| x.is_finite()));
     }
+
+    fn estimate_dominant_freq_hz(samples: &[f32], sr: f32, lo_hz: f32, hi_hz: f32) -> f32 {
+        let n = samples.len();
+        let mut best_freq = lo_hz;
+        let mut best_mag = -1.0_f64;
+        // Coarse scan (2 Hz steps) + fine scan (0.25 Hz steps) with Hann window
+        let eval_bin = |freq: f32| -> f64 {
+            let mut re = 0.0_f64;
+            let mut im = 0.0_f64;
+            let w_inc = 2.0 * std::f64::consts::PI * (freq as f64) / (sr as f64);
+            for (i, &x) in samples.iter().enumerate() {
+                let hann = 0.5 * (1.0 - (2.0 * std::f64::consts::PI * i as f64 / n as f64).cos());
+                let v = (x as f64) * hann;
+                let ang = w_inc * (i as f64);
+                re += v * ang.cos();
+                im -= v * ang.sin();
+            }
+            re * re + im * im
+        };
+        let mut f = lo_hz;
+        while f <= hi_hz {
+            let mag = eval_bin(f);
+            if mag > best_mag {
+                best_mag = mag;
+                best_freq = f;
+            }
+            f += 2.0;
+        }
+        let fine_lo = (best_freq - 3.0).max(lo_hz);
+        let fine_hi = (best_freq + 3.0).min(hi_hz);
+        let mut ff = fine_lo;
+        while ff <= fine_hi {
+            let mag = eval_bin(ff);
+            if mag > best_mag {
+                best_mag = mag;
+                best_freq = ff;
+            }
+            ff += 0.25;
+        }
+        best_freq
+    }
+
+    #[test]
+    fn test_granular_cloud_and_freeze_preserve_exact_chromatic_pitch() {
+        let sr = 48000.0_f32;
+        let f_c4 = 261.6256_f32;
+        let len = (sr * 2.0) as usize;
+        let sine: Vec<f32> = (0..len)
+            .map(|i| (2.0 * std::f32::consts::PI * f_c4 * (i as f32) / sr).sin() * 0.8)
+            .collect();
+        let buffer = SampleBuffer::new_stereo(sine.clone(), sine, sr, 60);
+
+        // Play C5 (MIDI 72 = 523.2511 Hz) where playback_ratio = 2.0
+        let expected_hz = 523.2511_f32;
+        for mode in [1u8, 2u8] {
+            let mut vm = VoiceManager::new(sr, 4);
+            vm.set_granular_mode(mode);
+            vm.note_on(72, 1.0, &buffer);
+
+            let total = (sr * 0.55) as usize;
+            let mut left = vec![0.0_f32; total];
+            let mut right = vec![0.0_f32; total];
+            vm.process_block(&buffer, &mut left, &mut right);
+
+            // Analyze steady body (0.12..0.48 s)
+            let s0 = (sr * 0.12) as usize;
+            let s1 = (sr * 0.48) as usize;
+            let detected = estimate_dominant_freq_hz(&left[s0..s1], sr, 350.0, 900.0);
+            let cents_err = 1200.0 * (detected / expected_hz).log2();
+            assert!(
+                cents_err.abs() <= 20.0,
+                "granular_mode={mode} detuned C5! expected={expected_hz:.2} Hz, got={detected:.2} Hz ({cents_err:+.1} cents)"
+            );
+        }
+    }
+
+    #[test]
+    fn test_fx_mode_tape_preserves_musical_pitch_within_25_cents() {
+        let sr = 48000.0_f32;
+        let f_in = 523.2511_f32; // C5
+        let mut fx = StereoFxRack::new(sr);
+        fx.set_fx_mode(2); // Analog Tape
+        fx.set_mix(1.0);
+
+        let frames = (sr * 1.2) as usize;
+        let mut left: Vec<f32> = (0..frames)
+            .map(|i| (2.0 * std::f32::consts::PI * f_in * (i as f32) / sr).sin() * 0.5)
+            .collect();
+        let mut right = left.clone();
+        fx.process_block(&mut left, &mut right);
+
+        // Measure peak pitch excursion across 100 ms windows in the steady region (0.3..1.1 s)
+        let win = (sr * 0.10) as usize;
+        let hop = (sr * 0.05) as usize;
+        let mut max_abs_cents = 0.0_f32;
+        let mut pos = (sr * 0.30) as usize;
+        while pos + win < frames {
+            let f_est = estimate_dominant_freq_hz(&left[pos..pos + win], sr, 460.0, 590.0);
+            let cents = (1200.0 * (f_est / f_in).log2()).abs();
+            max_abs_cents = max_abs_cents.max(cents);
+            pos += hop;
+        }
+        assert!(
+            max_abs_cents <= 25.0,
+            "FX Mode 2 (Tape) pitch excursion too extreme for melodic bells: {max_abs_cents:.1} cents"
+        );
+    }
+
 }
