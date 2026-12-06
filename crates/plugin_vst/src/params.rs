@@ -1183,6 +1183,7 @@ pub struct LiveParamStore {
     pub active_keyzones_mask: AtomicU32,
     pub lfo_mod_value: AtomicU32,
     pub playhead_norm: AtomicU32,
+    pub sample_root_note_sync_allowed: AtomicBool,
     pub recorder: LiveMasterRecorder,
 }
 
@@ -1289,6 +1290,7 @@ impl Default for LiveParamStore {
             active_keyzones_mask: AtomicU32::new(0),
             lfo_mod_value: AtomicU32::new(0.0_f32.to_bits()),
             playhead_norm: AtomicU32::new(0.0_f32.to_bits()),
+            sample_root_note_sync_allowed: AtomicBool::new(false),
             recorder: LiveMasterRecorder::new(),
         }
     }
@@ -1453,6 +1455,20 @@ impl LiveParamStore {
     #[inline]
     pub fn set_root_note(&self, val: i32) {
         self.root_note.store(val.clamp(0, 127), Ordering::Relaxed);
+        self.sample_root_note_sync_allowed
+            .store(false, Ordering::SeqCst);
+    }
+
+    #[inline]
+    pub fn allow_next_sample_root_note_sync(&self, allow: bool) {
+        self.sample_root_note_sync_allowed
+            .store(allow, Ordering::SeqCst);
+    }
+
+    #[inline]
+    pub fn take_allow_next_sample_root_note_sync(&self) -> bool {
+        self.sample_root_note_sync_allowed
+            .swap(false, Ordering::SeqCst)
     }
     #[inline]
     pub fn get_root_note(&self) -> i32 {

@@ -2042,6 +2042,9 @@ fn handle_native_ipc_message_inner(
             }
             if let Some(prompt) = p.prompt {
                 if !prompt.trim().is_empty() {
+                    if p.root_note.is_none() {
+                        live_params.allow_next_sample_root_note_sync(true);
+                    }
                     let sr = f32::from_bits(sample_rate.load(Ordering::Relaxed)).max(8000.0);
                     ai_worker.request_sample_only(prompt.trim().to_string(), sr, None);
                 }
@@ -2125,6 +2128,7 @@ fn handle_native_ipc_message_inner(
     {
         let clean_prompt = prompt.trim();
         apply_ai_synthesized_patch_to_live_params(clean_prompt, live_params);
+        live_params.allow_next_sample_root_note_sync(true);
         let sr = f32::from_bits(sample_rate.load(Ordering::Relaxed));
         ai_worker.request_generation(clean_prompt.to_string(), sr, None);
         return;
@@ -2166,6 +2170,7 @@ fn handle_native_ipc_message_inner(
                     if let Some(prompt) = msg.prompt {
                         let clean_prompt = prompt.trim().to_string();
                         apply_ai_synthesized_patch_to_live_params(&clean_prompt, live_params);
+                        live_params.allow_next_sample_root_note_sync(true);
                         let sr = f32::from_bits(sample_rate.load(Ordering::Relaxed));
                         ai_worker.request_generation(clean_prompt, sr, None);
                     }
@@ -3160,33 +3165,100 @@ impl Editor for WebViewEditor {
         true
     }
 
-    fn param_value_changed(&self, _id: &str, _normalized_value: f32) {
-        self.live_params.set_attack(self.params.attack.value());
-        self.live_params.set_decay(self.params.decay.value());
-        self.live_params.set_sustain(self.params.sustain.value());
-        self.live_params.set_release(self.params.release.value());
-        self.live_params.set_cutoff(self.params.cutoff.value());
-        self.live_params
-            .set_resonance(self.params.resonance.value());
-        self.live_params
-            .set_filter_mode(self.params.filter_mode.value());
-        self.live_params.set_gain(self.params.gain.value());
-        self.live_params
-            .set_space_mix(self.params.space_mix.value());
-        self.live_params
-            .set_root_note(self.params.root_note.value());
-        self.live_params.set_lfo_rate(self.params.lfo_rate.value());
-        self.live_params
-            .set_lfo_depth(self.params.lfo_depth.value());
-        self.live_params
-            .set_lfo_target(self.params.lfo_target.value());
-        self.live_params.bump_revision();
+    fn param_value_changed(&self, id: &str, _normalized_value: f32) {
+        if sync_single_daw_param_to_live(id, &self.params, &self.live_params) {
+            self.live_params.bump_revision();
+        }
     }
 
     fn param_modulation_changed(&self, _id: &str, _modulation_offset: f32) {}
 
     fn param_values_changed(&self) {
-        self.param_value_changed("", 0.0);
+        sync_all_daw_params_to_live(&self.params, &self.live_params);
+        self.live_params.bump_revision();
+    }
+}
+
+/// Sincroniza hacia `LiveParamStore` únicamente el parámetro exacto identificado por `id`
+/// para evitar sobreescribir mutaciones simultáneas del usuario en la UI WebView2.
+pub fn sync_single_daw_param_to_live(
+    id: &str,
+    params: &SamplerParams,
+    live_params: &LiveParamStore,
+) -> bool {
+    match id {
+        "attack" => live_params.set_attack(params.attack.value()),
+        "decay" => live_params.set_decay(params.decay.value()),
+        "sustain" => live_params.set_sustain(params.sustain.value()),
+        "release" => live_params.set_release(params.release.value()),
+        "cutoff" => live_params.set_cutoff(params.cutoff.value()),
+        "resonance" => live_params.set_resonance(params.resonance.value()),
+        "filter_mode" => live_params.set_filter_mode(params.filter_mode.value()),
+        "gain" => live_params.set_gain(params.gain.value()),
+        "root_note" => live_params.set_root_note(params.root_note.value()),
+        "space_mix" => live_params.set_space_mix(params.space_mix.value()),
+        "lfo_rate" => live_params.set_lfo_rate(params.lfo_rate.value()),
+        "lfo_depth" => live_params.set_lfo_depth(params.lfo_depth.value()),
+        "lfo_target" => live_params.set_lfo_target(params.lfo_target.value()),
+        "lfo_shape" => live_params.set_lfo_shape(params.lfo_shape.value()),
+        "arp_mode" => live_params.set_arp_mode(params.arp_mode.value()),
+        "wt_pos" => live_params.set_wt_pos(params.wt_pos.value()),
+        "wt_warp" => live_params.set_wt_warp(params.wt_warp.value()),
+        "unison_voices" => live_params.set_unison_voices(params.unison_voices.value().clamp(1, 8) as u8),
+        "unison_detune" => live_params.set_unison_detune(params.unison_detune.value()),
+        "sub_level" => live_params.set_sub_level(params.sub_level.value()),
+        "fm_from_b" => {
+            let v = params.fm_from_b.value();
+            live_params.set_fm_from_b(v);
+            if v > 0.001 && live_params.get_osc_b_level() <= 0.001 {
+                live_params.set_osc_b_level(0.45);
+            }
+        }
+        "drive_amount" => live_params.set_drive_amount(params.drive_amount.value()),
+        "ott_amount" => live_params.set_ott_amount(params.ott_amount.value()),
+        "filter_keytrack" => live_params.set_filter_keytrack(params.filter_keytrack.value()),
+        "macro1" => live_params.set_macro(0, params.macro1.value()),
+        "macro2" => live_params.set_macro(1, params.macro2.value()),
+        "macro3" => live_params.set_macro(2, params.macro3.value()),
+        "macro4" => live_params.set_macro(3, params.macro4.value()),
+        _ => return false,
+    }
+    true
+}
+
+/// Sincroniza en bloque los 28 parámetros VST3/CLAP del DAW (solo para `param_values_changed` en carga completa de estado).
+pub fn sync_all_daw_params_to_live(params: &SamplerParams, live_params: &LiveParamStore) {
+    for id in [
+        "attack",
+        "decay",
+        "sustain",
+        "release",
+        "cutoff",
+        "resonance",
+        "filter_mode",
+        "gain",
+        "root_note",
+        "space_mix",
+        "lfo_rate",
+        "lfo_depth",
+        "lfo_target",
+        "lfo_shape",
+        "arp_mode",
+        "wt_pos",
+        "wt_warp",
+        "unison_voices",
+        "unison_detune",
+        "sub_level",
+        "fm_from_b",
+        "drive_amount",
+        "ott_amount",
+        "filter_keytrack",
+        "macro1",
+        "macro2",
+        "macro3",
+        "macro4",
+    ] {
+        sync_single_daw_param_to_live(id, params, live_params);
     }
 }
 
@@ -4069,4 +4141,64 @@ mod tests {
             live_params.get_cutoff()
         );
     }
+
+    #[test]
+    fn test_param_value_changed_updates_only_target_id_without_clobbering_live_mutations() {
+        let (midi_tx, _midi_rx) = bounded(16);
+        let params = Arc::new(SamplerParams::default());
+        let live_params = Arc::new(LiveParamStore::default());
+        let ai_worker = Arc::new(AiWorker::new(44100.0));
+        let sr_atomic = Arc::new(AtomicU32::new(44100.0_f32.to_bits()));
+
+        let editor = WebViewEditor::new(
+            1120,
+            680,
+            midi_tx,
+            params.clone(),
+            live_params.clone(),
+            ai_worker,
+            sr_atomic,
+            None,
+        );
+
+        // User is mutating multiple knobs live in the WebView UI while DAW still holds default values.
+        live_params.set_attack(0.42);
+        live_params.set_cutoff(1850.0);
+        live_params.set_space_mix(0.77);
+        live_params.set_root_note(55);
+        live_params.set_wt_pos(0.81);
+        live_params.set_drive_amount(0.64);
+        live_params.set_macro(3, 0.91);
+
+        // Host DAW notifies that ONLY "attack" changed.
+        editor.param_value_changed("attack", 0.0);
+
+        // "attack" syncs from DAW, while ALL other live user mutations MUST remain intact!
+        assert!((live_params.get_attack() - params.attack.value()).abs() < 1e-5);
+        assert!(
+            (live_params.get_cutoff() - 1850.0).abs() < 1.0,
+            "param_value_changed('attack') must NOT clobber cutoff! got {}",
+            live_params.get_cutoff()
+        );
+        assert!(
+            (live_params.get_space_mix() - 0.77).abs() < 1e-4,
+            "param_value_changed('attack') must NOT clobber space_mix! got {}",
+            live_params.get_space_mix()
+        );
+        assert_eq!(
+            live_params.get_root_note(),
+            55,
+            "param_value_changed('attack') must NOT clobber root_note!"
+        );
+        assert!((live_params.get_wt_pos() - 0.81).abs() < 1e-4);
+        assert!((live_params.get_drive_amount() - 0.64).abs() < 1e-4);
+        assert!((live_params.get_macro(3) - 0.91).abs() < 1e-4);
+
+        // Now host DAW notifies ONLY "wt_pos" (one of the 15 extended params previously missing!)
+        editor.param_value_changed("wt_pos", 0.0);
+        assert!((live_params.get_wt_pos() - params.wt_pos.value()).abs() < 1e-5);
+        assert!((live_params.get_cutoff() - 1850.0).abs() < 1.0);
+        assert!((live_params.get_macro(3) - 0.91).abs() < 1e-4);
+    }
 }
+

@@ -177,6 +177,20 @@ impl Default for AiSamplerPlugin {
 }
 
 impl AiSamplerPlugin {
+    /// Aplica un sample recién recibido desde el worker sin sobreescribir el `root_note`
+    /// fijado por el usuario, preset o sesión restaurada, salvo que un prompt IA explícito lo habilite.
+    pub(crate) fn apply_incoming_sample_update(&mut self, new_sample: Arc<synth_core::SampleBuffer>) {
+        if self.live_params.take_allow_next_sample_root_note_sync() {
+            self.live_params.set_root_note(new_sample.root_note as i32);
+        }
+        let effective_root = self.live_params.get_root_note().clamp(0, 127) as u8;
+        self.voice_manager
+            .set_root_note_override(Some(effective_root), &new_sample);
+        self.live_params.bump_revision();
+        let old_sample = std::mem::replace(&mut self.active_sample, new_sample);
+        self.ai_worker.defer_drop(old_sample);
+    }
+
     pub fn apply_web_gui_event(&mut self, evt: web_editor::WebGuiEvent) {
         use web_editor::{GuiParamId, WebGuiEvent};
         match evt {
@@ -349,12 +363,7 @@ impl Plugin for AiSamplerPlugin {
 
         // 1. Actualizar el sample activo y las Keyzones solo si el worker produjo cambios en segundo plano (lock-free y zero-allocation/zero-deallocation)
         while let Ok(new_sample) = self.sample_update_rx.try_recv() {
-            self.live_params.set_root_note(new_sample.root_note as i32);
-            self.voice_manager
-                .set_root_note_override(Some(new_sample.root_note), &new_sample);
-            self.live_params.bump_revision();
-            let old_sample = std::mem::replace(&mut self.active_sample, new_sample);
-            self.ai_worker.defer_drop(old_sample);
+            self.apply_incoming_sample_update(new_sample);
         }
         while let Ok((z_idx, z_buf)) = self.zone_update_rx.try_recv() {
             if z_idx < 3 {
@@ -1912,4 +1921,44 @@ mod tests {
         assert_eq!(plugin.active_sample.name, "Deep 808 Sub Bass");
         assert_eq!(plugin.active_sample.root_note, 36);
     }
+
+    #[test]
+    fn test_async_sample_swap_preserves_user_or_preset_root_note_override() {
+        let mut plugin = AiSamplerPlugin::default();
+        plugin.voice_manager.set_sample_rate(44100.0);
+
+        // 1. User or preset explicitly sets Root Note = 48 (C3) -> locks against background sample root clobbering.
+        plugin.live_params.set_root_note(48);
+        plugin.live_params.allow_next_sample_root_note_sync(false);
+
+        let bg_sample = Arc::new(
+            synth_core::SampleBuffer::new_mono(vec![0.2; 1024], 44100.0, 60)
+                .with_name("Background Preset Sample"),
+        );
+        plugin.apply_incoming_sample_update(bg_sample);
+
+        assert_eq!(
+            plugin.live_params.get_root_note(),
+            48,
+            "Background sample swap must NOT overwrite user/preset/session root_note!"
+        );
+        assert_eq!(
+            plugin.voice_manager.effective_root_note(&plugin.active_sample),
+            48
+        );
+
+        // 2. Explicit AI prompt opts in via allow_next_sample_root_note_sync(true) -> adopts new sample root.
+        plugin.live_params.allow_next_sample_root_note_sync(true);
+        let ai_sample = Arc::new(
+            synth_core::SampleBuffer::new_mono(vec![0.2; 1024], 44100.0, 54)
+                .with_name("AI Generated Sample F#3"),
+        );
+        plugin.apply_incoming_sample_update(ai_sample);
+        assert_eq!(plugin.live_params.get_root_note(), 54);
+        assert_eq!(
+            plugin.voice_manager.effective_root_note(&plugin.active_sample),
+            54
+        );
+    }
 }
+
