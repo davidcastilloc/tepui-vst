@@ -530,4 +530,18 @@ mod tests {
             "In-flight cloud spec from an older epoch must be dropped"
         );
     }
+
+    #[test]
+    fn test_cloudflare_system_prompt_enforces_physical_hz_sec_and_marimba_guardrails() {
+        let req = build_cloudflare_workers_ai_preset_request("Warm Wooden Marimba C4");
+        let sys_msg = req["messages"][0]["content"]
+            .as_str()
+            .expect("system prompt string");
+        assert!(sys_msg.contains("REAL SECONDS"));
+        assert!(sys_msg.contains("REAL HERTZ"));
+        assert!(sys_msg.contains("cutoff >= 1600 Hz"));
+        assert!(sys_msg.contains("decay >= 0.22 s"));
+        assert!(sys_msg.contains("arp_mode=0"));
+        assert!(sys_msg.contains("3.98"));
+    }
 }
