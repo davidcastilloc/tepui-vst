@@ -4240,6 +4240,14 @@ mod tests {
                 "Every catalog seed MUST have arp: 0 by default! Offending line: {}",
                 line
             );
+            for req_key in ["wt_pos:", "wt_warp:", "unison_voices:", "sub_level:", "fm_from_b:", "drive:", "ott:"] {
+                assert!(
+                    line.contains(req_key),
+                    "Every catalog seed MUST explicitly define '{}' to prevent sticky-param leakage! Line: {}",
+                    req_key,
+                    line
+                );
+            }
             let p_idx = line.find("prompt: '").expect("prompt single quote") + "prompt: '".len();
             let p_end = line[p_idx..].find('\'').expect("prompt end") + p_idx;
             let prompt = &line[p_idx..p_end];

@@ -645,7 +645,12 @@ impl AiWorker {
         cloud_daily_neurons: Arc<AtomicU32>,
         cloud_budget_guard_trips: Arc<AtomicU32>,
     ) {
-        while let Ok(req) = rx.recv() {
+        while let Ok(first_req) = rx.recv() {
+            // Coalesce rapid preset clicks: synthesize only the latest requested preset without queuing stale clicks
+            let mut req = first_req;
+            while let Ok(newer) = rx.try_recv() {
+                req = newer;
+            }
             is_busy.store(true, Ordering::SeqCst);
             let t0 = Instant::now();
 
@@ -684,7 +689,9 @@ impl AiWorker {
                 .endpoint_url
                 .or_else(|| std::env::var("TEPUI_AI_ENDPOINT").ok());
 
-            let gateway_wav_opt = if cfg!(test) {
+            // Local catalog presets (!req.apply_cloud_params) must synthesize locally in <5ms
+            // without blocking the worker thread on Cloudflare HTTP timeouts.
+            let gateway_wav_opt = if cfg!(test) || !req.apply_cloud_params {
                 None
             } else {
                 match try_fetch_cloudflare_ai_gateway_wav_with_billing(

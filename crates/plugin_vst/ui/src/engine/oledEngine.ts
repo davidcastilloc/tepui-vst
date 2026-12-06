@@ -5632,20 +5632,20 @@ const SOUND_PACKS = [
 ];
 
 const MASTER_PRESET_SEEDS = [
-  { name: 'Neuro Reese Sub', pack: 'pack-02', cat: 'Basses', tags: 'Reese, Neuro, Basses', rhythm: '4/4', arp: 0, prompt: 'Neuro Reese Bass Sub C2', root: 36, norm: { attack: 0.015, decay: 0.35, sustain: 0.88, release: 0.32, cutoff: 0.54, resonance: 0.28, space_mix: 0.14, lfo_rate: 0.28, lfo_depth: 0.32, wt_pos: 0.72, wt_warp: 0.38, unison_detune: 0.45, sub_level: 0.65, drive: 0.42, ott: 0.55 } },
-  { name: 'Hyper Supersaw Lead', pack: 'pack-04', cat: 'Leads', tags: 'Supersaw, Unison, Leads', rhythm: '4/4', arp: 0, prompt: 'Hyper Supersaw Anthem Lead C4', root: 60, norm: { attack: 0.005, decay: 0.28, sustain: 0.85, release: 0.34, cutoff: 0.92, resonance: 0.16, space_mix: 0.38, lfo_rate: 0.35, lfo_depth: 0.10, wt_pos: 0.48, wt_warp: 0.18, unison_detune: 0.58, sub_level: 0.25, drive: 0.22, ott: 0.48 } },
-  { name: 'Acid 303 Squelch', pack: 'pack-02', cat: 'Basses', tags: 'Acid 303, TB-303, Basses', rhythm: '4/4', arp: 0, prompt: 'Resonant Acid 303 Squelch C2', root: 36, norm: { attack: 0.002, decay: 0.22, sustain: 0.42, release: 0.18, cutoff: 0.62, resonance: 0.68, space_mix: 0.16, lfo_rate: 0.45, lfo_depth: 0.22, wt_pos: 0.64, wt_warp: 0.52, unison_detune: 0.10, sub_level: 0.20, drive: 0.58, ott: 0.35 } },
-  { name: 'Crystal Glass FM Pluck', pack: 'pack-01', cat: 'Plucks', tags: 'FM Pluck, Crystal, Wavetable', rhythm: '4/4', arp: 0, prompt: 'Crystal Glass FM Pluck C4', root: 60, norm: { attack: 0.002, decay: 0.24, sustain: 0.55, release: 0.32, cutoff: 0.94, resonance: 0.15, space_mix: 0.36, lfo_rate: 0.32, lfo_depth: 0.08, wt_pos: 0.88, wt_warp: 0.44, unison_detune: 0.22, sub_level: 0.10, drive: 0.12, ott: 0.42 } },
-  { name: 'Ethereal Formant Choir', pack: 'pack-03', cat: 'Pads', tags: 'Formant, Vocal Pad, Choir', rhythm: '4/4', arp: 0, prompt: 'Ethereal Formant Vocal Pad C4', root: 60, norm: { attack: 0.38, decay: 0.52, sustain: 0.92, release: 0.64, cutoff: 0.84, resonance: 0.18, space_mix: 0.62, lfo_rate: 0.22, lfo_depth: 0.25, wt_pos: 0.35, wt_warp: 0.28, unison_detune: 0.42, sub_level: 0.18, drive: 0.08, ott: 0.32 } },
-  { name: 'Salto Ángel Shimmer Pad', pack: 'pack-03', cat: 'Pads', tags: 'Pads, Ambient, Shimmer', rhythm: '4/4', arp: 0, prompt: 'Bright Crystal Shimmer Choir Pad E4', root: 64, norm: { attack: 0.42, decay: 0.55, sustain: 0.90, release: 0.65, cutoff: 0.82, resonance: 0.16, space_mix: 0.68, lfo_rate: 0.22, lfo_depth: 0.28 } },
-  { name: 'Catatumbo 808 Sub', pack: 'pack-02', cat: 'Basses', tags: 'Basses, 808 Sub', rhythm: '4/4', arp: 0, prompt: 'Deep 808 Sub Bass C2', root: 36, norm: { attack: 0.002, decay: 0.28, sustain: 0.75, release: 0.32, cutoff: 0.38, resonance: 0.25, space_mix: 0.08, lfo_rate: 0.20, lfo_depth: 0.0, sub_level: 0.85, drive: 0.38, ott: 0.30 } },
-  { name: 'Cyberpunk Neon Lead', pack: 'pack-04', cat: 'Leads', tags: 'Synthwave, Plucks, Leads', rhythm: '4/4', arp: 0, prompt: 'Cyberpunk Pluck Lead Synth C4', root: 60, norm: { attack: 0.002, decay: 0.20, sustain: 0.68, release: 0.30, cutoff: 0.85, resonance: 0.28, space_mix: 0.35, lfo_rate: 0.48, lfo_depth: 0.18, wt_pos: 0.56, wt_warp: 0.34, unison_detune: 0.36, drive: 0.28, ott: 0.45 } },
-  { name: 'Karplus Nylon Guitar', pack: 'pack-05', cat: 'Plucks', tags: 'Karplus-Strong, Nylon, Acoustic', rhythm: '6/8', arp: 0, prompt: 'Karplus Nylon Guitar Pluck C4', root: 60, norm: { attack: 0.002, decay: 0.22, sustain: 0.62, release: 0.26, cutoff: 0.90, resonance: 0.12, space_mix: 0.22, lfo_rate: 0.35, lfo_depth: 0.05 } },
-  { name: 'Karplus Concert Harp', pack: 'pack-05', cat: 'Strings', tags: 'Karplus-Strong, Harp, Strings', rhythm: '6/8', arp: 0, prompt: 'Karplus Concert Harp Pluck C4', root: 60, norm: { attack: 0.002, decay: 0.28, sustain: 0.68, release: 0.35, cutoff: 0.92, resonance: 0.14, space_mix: 0.28, lfo_rate: 0.35, lfo_depth: 0.08 } },
-  { name: 'Karplus Plectrum Lute', pack: 'pack-05', cat: 'Plucks', tags: 'Karplus-Strong, Bandola, Plucks', rhythm: '6/8', arp: 0, prompt: 'Karplus Plectrum Lute Pluck A3', root: 57, norm: { attack: 0.002, decay: 0.24, sustain: 0.70, release: 0.28, cutoff: 0.88, resonance: 0.18, space_mix: 0.22, lfo_rate: 0.42, lfo_depth: 0.10 } },
-  { name: 'Kukenan Crystal Bell', pack: 'pack-01', cat: 'Plucks', tags: 'Plucks, FM Bell, Wavetable', rhythm: '5/8', arp: 0, prompt: 'Metallic FM Bell Chime C5', root: 72, norm: { attack: 0.001, decay: 0.32, sustain: 0.50, release: 0.48, cutoff: 0.94, resonance: 0.16, space_mix: 0.45, lfo_rate: 0.30, lfo_depth: 0.10 } },
-  { name: 'Auyantepui Warm Analog', pack: 'pack-03', cat: 'Pads', tags: 'Pads, Warm Analog', rhythm: '4/4', arp: 0, prompt: 'Warm Analog Synth Pad C4', root: 60, norm: { attack: 0.32, decay: 0.45, sustain: 0.88, release: 0.58, cutoff: 0.72, resonance: 0.15, space_mix: 0.52, lfo_rate: 0.25, lfo_depth: 0.22 } },
-  { name: 'Canaima Brass Ensemble', pack: 'pack-04', cat: 'Leads', tags: 'Leads, Brass, Analog', rhythm: '4/4', arp: 0, prompt: 'Vintage Brass Ensemble Horns C4', root: 60, norm: { attack: 0.06, decay: 0.28, sustain: 0.82, release: 0.35, cutoff: 0.80, resonance: 0.18, space_mix: 0.32, lfo_rate: 0.34, lfo_depth: 0.12 } }
+  { name: 'Neuro Reese Sub', pack: 'pack-02', cat: 'Basses', tags: 'Reese, Neuro, Basses', rhythm: '4/4', arp: 0, prompt: 'Neuro Reese Bass Sub C2', root: 36, norm: { attack: 0.015, decay: 0.35, sustain: 0.88, release: 0.32, cutoff: 0.50, resonance: 0.30, space_mix: 0.10, lfo_rate: 0.28, lfo_depth: 0.24, wt_pos: 0.68, wt_warp: 0.38, unison_voices: 4, unison_detune: 0.48, sub_level: 0.68, fm_from_b: 0.08, drive: 0.45, ott: 0.52 } },
+  { name: 'Hyper Supersaw Lead', pack: 'pack-04', cat: 'Leads', tags: 'Supersaw, Unison, Leads', rhythm: '4/4', arp: 0, prompt: 'Hyper Supersaw Anthem Lead C4', root: 60, norm: { attack: 0.005, decay: 0.28, sustain: 0.85, release: 0.34, cutoff: 0.92, resonance: 0.16, space_mix: 0.38, lfo_rate: 0.35, lfo_depth: 0.08, wt_pos: 0.46, wt_warp: 0.18, unison_voices: 7, unison_detune: 0.58, sub_level: 0.22, fm_from_b: 0.0, drive: 0.22, ott: 0.48 } },
+  { name: 'Acid 303 Squelch', pack: 'pack-02', cat: 'Basses', tags: 'Acid 303, TB-303, Basses', rhythm: '4/4', arp: 0, prompt: 'Resonant Acid 303 Squelch C2', root: 36, norm: { attack: 0.002, decay: 0.22, sustain: 0.42, release: 0.18, cutoff: 0.58, resonance: 0.68, space_mix: 0.12, lfo_rate: 0.45, lfo_depth: 0.20, wt_pos: 0.60, wt_warp: 0.54, unison_voices: 1, unison_detune: 0.06, sub_level: 0.20, fm_from_b: 0.12, drive: 0.58, ott: 0.35 } },
+  { name: 'Crystal Glass FM Pluck', pack: 'pack-01', cat: 'Plucks', tags: 'FM Pluck, Crystal, Wavetable', rhythm: '4/4', arp: 0, prompt: 'Crystal Glass FM Pluck C4', root: 60, norm: { attack: 0.002, decay: 0.22, sustain: 0.40, release: 0.30, cutoff: 0.94, resonance: 0.15, space_mix: 0.36, lfo_rate: 0.32, lfo_depth: 0.05, wt_pos: 0.86, wt_warp: 0.42, unison_voices: 2, unison_detune: 0.18, sub_level: 0.0, fm_from_b: 0.42, drive: 0.08, ott: 0.35 } },
+  { name: 'Ethereal Formant Choir', pack: 'pack-03', cat: 'Pads', tags: 'Formant, Vocal Pad, Choir', rhythm: '4/4', arp: 0, prompt: 'Ethereal Formant Vocal Pad C4', root: 60, norm: { attack: 0.38, decay: 0.52, sustain: 0.92, release: 0.64, cutoff: 0.78, resonance: 0.18, space_mix: 0.64, lfo_rate: 0.20, lfo_depth: 0.20, wt_pos: 0.58, wt_warp: 0.24, unison_voices: 5, unison_detune: 0.42, sub_level: 0.12, fm_from_b: 0.0, drive: 0.06, ott: 0.26 } },
+  { name: 'Salto Ángel Shimmer Pad', pack: 'pack-03', cat: 'Pads', tags: 'Pads, Ambient, Shimmer', rhythm: '4/4', arp: 0, prompt: 'Bright Crystal Shimmer Choir Pad E4', root: 64, norm: { attack: 0.42, decay: 0.55, sustain: 0.90, release: 0.68, cutoff: 0.84, resonance: 0.14, space_mix: 0.72, lfo_rate: 0.18, lfo_depth: 0.22, wt_pos: 0.28, wt_warp: 0.16, unison_voices: 6, unison_detune: 0.46, sub_level: 0.08, fm_from_b: 0.06, drive: 0.04, ott: 0.22 } },
+  { name: 'Catatumbo 808 Sub', pack: 'pack-02', cat: 'Basses', tags: 'Basses, 808 Sub', rhythm: '4/4', arp: 0, prompt: 'Deep 808 Sub Bass C2', root: 36, norm: { attack: 0.002, decay: 0.28, sustain: 0.78, release: 0.32, cutoff: 0.34, resonance: 0.22, space_mix: 0.04, lfo_rate: 0.20, lfo_depth: 0.0, wt_pos: 0.06, wt_warp: 0.04, unison_voices: 1, unison_detune: 0.0, sub_level: 0.88, fm_from_b: 0.0, drive: 0.36, ott: 0.24 } },
+  { name: 'Cyberpunk Neon Lead', pack: 'pack-04', cat: 'Leads', tags: 'Synthwave, Plucks, Leads', rhythm: '4/4', arp: 0, prompt: 'Cyberpunk Pluck Lead Synth C4', root: 60, norm: { attack: 0.002, decay: 0.20, sustain: 0.68, release: 0.30, cutoff: 0.85, resonance: 0.28, space_mix: 0.32, lfo_rate: 0.48, lfo_depth: 0.14, wt_pos: 0.54, wt_warp: 0.34, unison_voices: 4, unison_detune: 0.36, sub_level: 0.16, fm_from_b: 0.18, drive: 0.28, ott: 0.44 } },
+  { name: 'Karplus Nylon Guitar', pack: 'pack-05', cat: 'Plucks', tags: 'Karplus-Strong, Nylon, Acoustic', rhythm: '6/8', arp: 0, prompt: 'Karplus Nylon Guitar Pluck C4', root: 60, norm: { attack: 0.002, decay: 0.22, sustain: 0.38, release: 0.26, cutoff: 0.86, resonance: 0.10, space_mix: 0.22, lfo_rate: 0.30, lfo_depth: 0.0, wt_pos: 0.0, wt_warp: 0.0, unison_voices: 1, unison_detune: 0.0, sub_level: 0.0, fm_from_b: 0.0, drive: 0.04, ott: 0.08 } },
+  { name: 'Karplus Concert Harp', pack: 'pack-05', cat: 'Strings', tags: 'Karplus-Strong, Harp, Strings', rhythm: '6/8', arp: 0, prompt: 'Karplus Concert Harp Pluck C4', root: 60, norm: { attack: 0.002, decay: 0.32, sustain: 0.48, release: 0.42, cutoff: 0.90, resonance: 0.10, space_mix: 0.34, lfo_rate: 0.25, lfo_depth: 0.0, wt_pos: 0.0, wt_warp: 0.0, unison_voices: 1, unison_detune: 0.0, sub_level: 0.0, fm_from_b: 0.0, drive: 0.02, ott: 0.08 } },
+  { name: 'Karplus Plectrum Lute', pack: 'pack-05', cat: 'Plucks', tags: 'Karplus-Strong, Bandola, Plucks', rhythm: '6/8', arp: 0, prompt: 'Karplus Plectrum Lute Pluck A3', root: 57, norm: { attack: 0.002, decay: 0.20, sustain: 0.34, release: 0.24, cutoff: 0.82, resonance: 0.14, space_mix: 0.18, lfo_rate: 0.32, lfo_depth: 0.0, wt_pos: 0.0, wt_warp: 0.0, unison_voices: 1, unison_detune: 0.0, sub_level: 0.0, fm_from_b: 0.0, drive: 0.06, ott: 0.10 } },
+  { name: 'Kukenan Crystal Bell', pack: 'pack-01', cat: 'Plucks', tags: 'Plucks, FM Bell, Wavetable', rhythm: '5/8', arp: 0, prompt: 'Metallic FM Bell Chime C5', root: 72, norm: { attack: 0.001, decay: 0.34, sustain: 0.30, release: 0.52, cutoff: 0.95, resonance: 0.14, space_mix: 0.46, lfo_rate: 0.28, lfo_depth: 0.04, wt_pos: 0.92, wt_warp: 0.28, unison_voices: 2, unison_detune: 0.12, sub_level: 0.0, fm_from_b: 0.56, drive: 0.04, ott: 0.24 } },
+  { name: 'Auyantepui Warm Analog', pack: 'pack-03', cat: 'Pads', tags: 'Pads, Warm Analog', rhythm: '4/4', arp: 0, prompt: 'Warm Analog Synth Pad C4', root: 60, norm: { attack: 0.32, decay: 0.45, sustain: 0.88, release: 0.58, cutoff: 0.66, resonance: 0.15, space_mix: 0.50, lfo_rate: 0.24, lfo_depth: 0.18, wt_pos: 0.22, wt_warp: 0.10, unison_voices: 4, unison_detune: 0.34, sub_level: 0.22, fm_from_b: 0.0, drive: 0.14, ott: 0.18 } },
+  { name: 'Canaima Brass Ensemble', pack: 'pack-04', cat: 'Leads', tags: 'Leads, Brass, Analog', rhythm: '4/4', arp: 0, prompt: 'Vintage Brass Ensemble Horns C4', root: 60, norm: { attack: 0.06, decay: 0.28, sustain: 0.82, release: 0.35, cutoff: 0.76, resonance: 0.18, space_mix: 0.30, lfo_rate: 0.30, lfo_depth: 0.08, wt_pos: 0.40, wt_warp: 0.14, unison_voices: 5, unison_detune: 0.28, sub_level: 0.14, fm_from_b: 0.04, drive: 0.18, ott: 0.30 } }
 ];
 
 let PRESET_CATALOG = [];
@@ -5701,11 +5701,19 @@ function buildPresetCatalog() {
         decay: Math.max(0.05, Math.min(0.85, base.norm.decay)),
         sustain: Math.max(0.20, Math.min(0.95, base.norm.sustain)),
         release: Math.max(0.08, Math.min(0.88, base.norm.release)),
-        cutoff: Math.max(0.25, Math.min(0.99, base.norm.cutoff + cutShift)),
-        resonance: Math.max(0.06, Math.min(0.65, base.norm.resonance)),
-        space_mix: Math.max(0.05, Math.min(0.85, base.norm.space_mix + spcShift)),
+        cutoff: Math.max(0.22, Math.min(0.99, base.norm.cutoff + cutShift)),
+        resonance: Math.max(0.06, Math.min(0.68, base.norm.resonance)),
+        space_mix: Math.max(0.02, Math.min(0.85, base.norm.space_mix + spcShift)),
         lfo_rate: base.norm.lfo_rate,
-        lfo_depth: base.norm.lfo_depth
+        lfo_depth: base.norm.lfo_depth,
+        wt_pos: Math.max(0.0, Math.min(1.0, (base.norm.wt_pos || 0) + (((i * 7) % 15) - 7) * 0.01)),
+        wt_warp: Math.max(0.0, Math.min(1.0, base.norm.wt_warp || 0)),
+        unison_voices: base.norm.unison_voices || 1,
+        unison_detune: Math.max(0.0, Math.min(1.0, base.norm.unison_detune || 0)),
+        sub_level: Math.max(0.0, Math.min(1.0, base.norm.sub_level || 0)),
+        fm_from_b: Math.max(0.0, Math.min(1.0, base.norm.fm_from_b || 0)),
+        drive: Math.max(0.0, Math.min(1.0, base.norm.drive || 0)),
+        ott: Math.max(0.0, Math.min(1.0, base.norm.ott || 0))
       }
     });
     idCounter++;
@@ -5740,11 +5748,42 @@ function applyPresetFromCatalog(preset, triggerAudition = true) {
     : safeMusicalMasks[(parseInt(preset.id.replace(/\D+/g, ''), 10) || 0) % safeMusicalMasks.length];
   syncMatrixPinsFromMask(presetMask);
 
-  if (preset.norm) {
-    for (const [k, v] of Object.entries(preset.norm)) {
-      state.normalized[k] = v;
-      updateKnobUI(k, v);
-      sendFastParam(k, v);
+  const cleanPresetNorm = {
+    attack: 0.01,
+    decay: 0.25,
+    sustain: 0.65,
+    release: 0.30,
+    cutoff: 0.85,
+    resonance: 0.14,
+    space_mix: 0.25,
+    lfo_rate: 0.30,
+    lfo_depth: 0.0,
+    wt_pos: 0.0,
+    wt_warp: 0.0,
+    unison_voices: 1,
+    unison_detune: 0.0,
+    sub_level: 0.0,
+    fm_from_b: 0.0,
+    drive: 0.05,
+    ott: 0.10,
+    macro1: 0.0,
+    macro2: 0.0,
+    macro3: 0.0,
+    macro4: 0.0,
+    ...(preset.norm || {}),
+  };
+  for (const [k, v] of Object.entries(cleanPresetNorm)) {
+    const valNum = Number(v);
+    if (k === 'unison_voices') {
+      const uv = Math.max(1, Math.min(8, Math.round(valNum)));
+      const normUv = (uv - 1) / 7.0;
+      state.normalized[k] = normUv;
+      updateKnobUI(k, normUv);
+      sendFastParam(k, uv);
+    } else {
+      state.normalized[k] = valNum;
+      updateKnobUI(k, valNum);
+      sendFastParam(k, valNum);
     }
   }
   if (preset.arp !== undefined) {
