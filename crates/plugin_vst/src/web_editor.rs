@@ -1067,7 +1067,40 @@ pub fn set_param_from_client(
     }
 }
 
+fn is_explicit_ai_prompt_ipc(body: &str) -> bool {
+    let t = body.trim().trim_matches('"').trim_matches('\'').trim();
+    t.starts_with("gen:")
+        || t.starts_with("generate:")
+        || t.starts_with("g,")
+        || (t.starts_with('{') && t.contains("\"generate\""))
+}
+
 pub(crate) fn handle_native_ipc_message(
+    body: &str,
+    gui_midi_tx: &Sender<GuiMidiEvent>,
+    params: &Arc<SamplerParams>,
+    live_params: &Arc<LiveParamStore>,
+    ai_worker: &Arc<AiWorker>,
+    sample_rate: &Arc<AtomicU32>,
+    gui_param_tx: &Option<Sender<WebGuiEvent>>,
+) {
+    let rev_before = live_params.get_revision();
+    let explicit_ai_prompt = is_explicit_ai_prompt_ipc(body);
+    handle_native_ipc_message_inner(
+        body,
+        gui_midi_tx,
+        params,
+        live_params,
+        ai_worker,
+        sample_rate,
+        gui_param_tx,
+    );
+    if !explicit_ai_prompt && live_params.get_revision() != rev_before {
+        ai_worker.invalidate_pending_cloud_spec();
+    }
+}
+
+fn handle_native_ipc_message_inner(
     body: &str,
     gui_midi_tx: &Sender<GuiMidiEvent>,
     params: &Arc<SamplerParams>,
@@ -2007,7 +2040,7 @@ pub(crate) fn handle_native_ipc_message(
             if let Some(prompt) = p.prompt {
                 if !prompt.trim().is_empty() {
                     let sr = f32::from_bits(sample_rate.load(Ordering::Relaxed)).max(8000.0);
-                    ai_worker.request_generation(prompt.trim().to_string(), sr, None);
+                    ai_worker.request_sample_only(prompt.trim().to_string(), sr, None);
                 }
             }
         }
@@ -3954,6 +3987,69 @@ mod tests {
         assert!(
             live_params.recorder.recorded_frames() >= 1024,
             "Module 6 REC LIVE must capture synthesized stereo frames"
+        );
+    }
+
+    #[test]
+    fn test_preset_apply_and_manual_knob_edits_never_overwritten_by_stale_cloud_spec() {
+        let sr = 44100.0;
+        let params = Arc::new(SamplerParams::default());
+        let live_params = Arc::new(LiveParamStore::default());
+        let ai_worker = Arc::new(AiWorker::new(sr));
+        let sr_atomic = Arc::new(AtomicU32::new(sr.to_bits()));
+        let (midi_tx, _midi_rx) = crossbeam_channel::bounded(16);
+
+        // 1. User triggers explicit AI generation -> capture its epoch
+        handle_native_ipc_message(
+            "gen:Ambient Pad C4",
+            &midi_tx,
+            &params,
+            &live_params,
+            &ai_worker,
+            &sr_atomic,
+            &None,
+        );
+        let old_ai_epoch = ai_worker.current_param_epoch();
+
+        // 2. User immediately selects a fixed catalog preset with specific cutoff=1450 Hz & attack=0.012
+        handle_native_ipc_message(
+            r#"preset_apply:{"prompt":"Neuro Reese Bass Sub C2","attack":0.012,"cutoff":1450.0,"resonance":2.8,"arp_mode":0,"root_note":36,"mod_matrix_mask":65}"#,
+            &midi_tx,
+            &params,
+            &live_params,
+            &ai_worker,
+            &sr_atomic,
+            &None,
+        );
+
+        // 3. Stale cloud spec from the earlier AI request arrives 3s later with wildly different cutoff=16500 Hz
+        let mut stale_spec = ai_bridge::design_patch_spec_from_prompt("Bright Crystal Lead C5").0;
+        stale_spec.cutoff = 16500.0;
+        stale_spec.attack = 0.75;
+        let accepted = ai_worker.stage_cloud_patch_spec_for_epoch(stale_spec.clone(), old_ai_epoch);
+        assert!(!accepted, "Stale cloud spec from pre-preset epoch must be rejected");
+
+        // 4. Even if a cloud spec arrived at the preset epoch, a manual knob tweak MUST invalidate it
+        //    so polling build_live_state_json / build_init_state_json NEVER overwrites user edits!
+        let preset_epoch = ai_worker.current_param_epoch();
+        let _ = ai_worker.stage_cloud_patch_spec_for_epoch(stale_spec, preset_epoch);
+        handle_native_ipc_message(
+            "p,cutoff,0.42",
+            &midi_tx,
+            &params,
+            &live_params,
+            &ai_worker,
+            &sr_atomic,
+            &None,
+        );
+        let cutoff_after_knob = live_params.get_cutoff();
+        let _ = build_telemetry_json(&params, &live_params, &ai_worker);
+        let _ = build_init_state_json(&params, &live_params, &ai_worker);
+        assert!(
+            (live_params.get_cutoff() - cutoff_after_knob).abs() < 1.0,
+            "Cloud spec must NEVER overwrite manual knob edits: expected {}, got {}",
+            cutoff_after_knob,
+            live_params.get_cutoff()
         );
     }
 }

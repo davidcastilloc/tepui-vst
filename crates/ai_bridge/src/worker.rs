@@ -2,7 +2,7 @@
 //! instrumentado con métricas de Observability-Driven Development (ODD), soporte de sesión persistente
 //! y banco Multi-Sample de Keyzones (`Low / Mid / High`).
 
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
@@ -34,6 +34,8 @@ pub struct GenerateRequest {
     pub prompt: String,
     pub sample_rate: f32,
     pub endpoint_url: Option<String>,
+    pub apply_cloud_params: bool,
+    pub epoch: u64,
 }
 
 pub struct AiWorker {
@@ -58,6 +60,8 @@ pub struct AiWorker {
     generation_count: Arc<AtomicU32>,
     last_patch_spec: Arc<ArcSwap<Option<AiSynthesizerPatchSpec>>>,
     has_pending_cloud_spec: Arc<AtomicBool>,
+    param_epoch: Arc<AtomicU64>,
+    pending_cloud_spec_epoch: Arc<AtomicU64>,
     ai_presets_synthesized: Arc<AtomicU32>,
     piano_roll_auto_trims: Arc<AtomicU32>,
     last_detected_pitch_hz: Arc<AtomicU32>,
@@ -103,6 +107,8 @@ impl AiWorker {
         let (initial_spec, _) = design_patch_spec_from_prompt("Concert Grand Piano C4");
         let last_patch_spec = Arc::new(ArcSwap::from_pointee(Some(initial_spec)));
         let has_pending_cloud_spec = Arc::new(AtomicBool::new(false));
+        let param_epoch = Arc::new(AtomicU64::new(1));
+        let pending_cloud_spec_epoch = Arc::new(AtomicU64::new(0));
         let ai_presets_synthesized = Arc::new(AtomicU32::new(1));
         let piano_roll_auto_trims = Arc::new(AtomicU32::new(0));
         let last_detected_pitch_hz = Arc::new(AtomicU32::new(261.63_f32.to_bits()));
@@ -131,6 +137,8 @@ impl AiWorker {
         let count_clone = generation_count.clone();
         let spec_clone = last_patch_spec.clone();
         let pending_spec_clone = has_pending_cloud_spec.clone();
+        let param_epoch_clone = param_epoch.clone();
+        let pending_spec_epoch_clone = pending_cloud_spec_epoch.clone();
         let presets_synth_clone = ai_presets_synthesized.clone();
         let auto_trims_clone = piano_roll_auto_trims.clone();
         let pitch_hz_clone = last_detected_pitch_hz.clone();
@@ -157,6 +165,8 @@ impl AiWorker {
                     count_clone,
                     spec_clone,
                     pending_spec_clone,
+                    param_epoch_clone,
+                    pending_spec_epoch_clone,
                     presets_synth_clone,
                     auto_trims_clone,
                     pitch_hz_clone,
@@ -188,6 +198,8 @@ impl AiWorker {
             generation_count,
             last_patch_spec,
             has_pending_cloud_spec,
+            param_epoch,
+            pending_cloud_spec_epoch,
             ai_presets_synthesized,
             piano_roll_auto_trims,
             last_detected_pitch_hz,
@@ -309,18 +321,74 @@ impl AiWorker {
     }
 
     /// Envía una solicitud de generación de sample sin bloquear el hilo que llama.
+    pub fn current_param_epoch(&self) -> u64 {
+        self.param_epoch.load(Ordering::Acquire)
+    }
+
+    /// Invalidates any pending or in-flight async cloud patch spec overwrite so manual
+    /// knob edits or fixed preset loads can never be clobbered seconds later.
+    pub fn invalidate_pending_cloud_spec(&self) -> u64 {
+        let next = self.param_epoch.fetch_add(1, Ordering::AcqRel) + 1;
+        self.has_pending_cloud_spec.store(false, Ordering::Release);
+        next
+    }
+
+    /// Stages a cloud patch spec only if `epoch` still matches the active `param_epoch`.
+    pub fn stage_cloud_patch_spec_for_epoch(
+        &self,
+        spec: AiSynthesizerPatchSpec,
+        epoch: u64,
+    ) -> bool {
+        if self.param_epoch.load(Ordering::Acquire) != epoch {
+            return false;
+        }
+        self.last_patch_spec.store(Arc::new(Some(spec)));
+        self.pending_cloud_spec_epoch.store(epoch, Ordering::Release);
+        if self.param_epoch.load(Ordering::Acquire) == epoch {
+            self.has_pending_cloud_spec.store(true, Ordering::Release);
+            true
+        } else {
+            self.has_pending_cloud_spec.store(false, Ordering::Release);
+            false
+        }
+    }
+
+    /// Requests explicit user AI-prompt synthesis (sample + optional cloud patch spec update).
     pub fn request_generation(
         &self,
         prompt: String,
         sample_rate: f32,
         endpoint_url: Option<String>,
     ) {
+        let epoch = self.invalidate_pending_cloud_spec();
         self.active_prompt.store(Arc::new(prompt.clone()));
         self.custom_wav_b64.store(Arc::new(None));
         let _ = self.request_tx.send(GenerateRequest {
             prompt,
             sample_rate,
             endpoint_url,
+            apply_cloud_params: true,
+            epoch,
+        });
+    }
+
+    /// Requests deterministic sample synthesis only (for catalog/user presets and DAW restore):
+    /// cancels any pending cloud param overwrite and never mutates live synth knobs asynchronously.
+    pub fn request_sample_only(
+        &self,
+        prompt: String,
+        sample_rate: f32,
+        endpoint_url: Option<String>,
+    ) {
+        let epoch = self.invalidate_pending_cloud_spec();
+        self.active_prompt.store(Arc::new(prompt.clone()));
+        self.custom_wav_b64.store(Arc::new(None));
+        let _ = self.request_tx.send(GenerateRequest {
+            prompt,
+            sample_rate,
+            endpoint_url,
+            apply_cloud_params: false,
+            epoch,
         });
     }
 
@@ -394,7 +462,7 @@ impl AiWorker {
         } else {
             prompt.trim().to_string()
         };
-        self.request_generation(clean_prompt, sample_rate, None);
+        self.request_sample_only(clean_prompt, sample_rate, None);
         Ok(())
     }
 
@@ -471,10 +539,12 @@ impl AiWorker {
     /// para que el servidor UI sincronice automáticamente `LiveParamStore`.
     pub fn take_pending_cloud_patch_spec(&self) -> Option<AiSynthesizerPatchSpec> {
         if self.has_pending_cloud_spec.swap(false, Ordering::AcqRel) {
-            self.last_patch_spec()
-        } else {
-            None
+            let staged_epoch = self.pending_cloud_spec_epoch.load(Ordering::Acquire);
+            if staged_epoch == self.param_epoch.load(Ordering::Acquire) {
+                return self.last_patch_spec();
+            }
         }
+        None
     }
 
     /// Retorna el total acumulado de presets sintetizados por el arquitecto IA (ODD).
@@ -563,6 +633,8 @@ impl AiWorker {
         generation_count: Arc<AtomicU32>,
         last_patch_spec: Arc<ArcSwap<Option<AiSynthesizerPatchSpec>>>,
         has_pending_cloud_spec: Arc<AtomicBool>,
+        param_epoch: Arc<AtomicU64>,
+        pending_cloud_spec_epoch: Arc<AtomicU64>,
         ai_presets_synthesized: Arc<AtomicU32>,
         piano_roll_auto_trims: Arc<AtomicU32>,
         last_detected_pitch_hz: Arc<AtomicU32>,
@@ -578,12 +650,13 @@ impl AiWorker {
             let t0 = Instant::now();
 
             // 1. Diseñar el Preset del sintetizador + Receta de parciales modales (Cloudflare Workers AI Edge + KV Cache / NPU fallback)
-            let (patch_spec, spec_backend, is_live_cloudflare, cloud_report) = if cfg!(test) {
-                let (s, b) = design_patch_spec_from_prompt(&req.prompt);
-                (s, b, false, None)
-            } else {
-                design_patch_spec_with_cloudflare_live(&req.prompt)
-            };
+            let (patch_spec, spec_backend, is_live_cloudflare, cloud_report) =
+                if cfg!(test) || !req.apply_cloud_params {
+                    let (s, b) = design_patch_spec_from_prompt(&req.prompt);
+                    (s, b, false, None)
+                } else {
+                    design_patch_spec_with_cloudflare_live(&req.prompt)
+                };
             if let Some(rep) = cloud_report {
                 cloud_tier.store(Arc::new(rep.tier));
                 cloud_credits_remaining.store(rep.credits_remaining, Ordering::Relaxed);
@@ -596,8 +669,14 @@ impl AiWorker {
                 }
             }
             last_patch_spec.store(Arc::new(Some(patch_spec.clone())));
-            if is_live_cloudflare {
-                has_pending_cloud_spec.store(true, Ordering::Release);
+            if req.apply_cloud_params
+                && is_live_cloudflare
+                && param_epoch.load(Ordering::Acquire) == req.epoch
+            {
+                pending_cloud_spec_epoch.store(req.epoch, Ordering::Release);
+                if param_epoch.load(Ordering::Acquire) == req.epoch {
+                    has_pending_cloud_spec.store(true, Ordering::Release);
+                }
             }
             ai_presets_synthesized.fetch_add(1, Ordering::Relaxed);
 

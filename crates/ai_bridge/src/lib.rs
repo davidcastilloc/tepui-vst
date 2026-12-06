@@ -511,4 +511,23 @@ mod tests {
             "Dark sub vs bright crystal wavetable cycles must have distinct harmonic shapes, got diff={diff}"
         );
     }
+
+    #[test]
+    fn test_request_sample_only_cancels_stale_cloud_patch_spec_and_never_stages_overwrite() {
+        let worker = AiWorker::new(44100.0);
+        let epoch_before = worker.current_param_epoch();
+        let (spec, _) = design_patch_spec_from_prompt("Bright Crystal Lead C5");
+        assert!(worker.stage_cloud_patch_spec_for_epoch(spec.clone(), epoch_before));
+
+        // Fixed preset load / DAW session restore must immediately invalidate any pending cloud overwrite
+        worker.request_sample_only("Neuro Reese Bass Sub C2".to_string(), 44100.0, None);
+        assert!(
+            worker.take_pending_cloud_patch_spec().is_none(),
+            "request_sample_only must clear prior pending cloud patch specs"
+        );
+        assert!(
+            !worker.stage_cloud_patch_spec_for_epoch(spec, epoch_before),
+            "In-flight cloud spec from an older epoch must be dropped"
+        );
+    }
 }
