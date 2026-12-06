@@ -2,6 +2,16 @@
 
 Todos los cambios notables en **TEPUI // Gran Sabana Sonic Lab** se documentan automáticamente en este archivo siguiendo [Conventional Commits](https://www.conventionalcommits.org/) y [Semantic Versioning](https://semver.org/).
 
+## [1.31.1](https://github.com/davidcastilloc/tepui-vst/compare/v1.31.0...v1.31.1) (2026-12-06)
+
+### Correcciones de Errores (Bug Fixes)
+
+* **dsp:** preserve chromatic pitch in granular cloud/freeze and tame tape flutter ([a4568b8](https://github.com/davidcastilloc/tepui-vst/commit/a4568b857622374be706e9d312605a661ebebb48))
+
+# Changelog
+
+Todos los cambios notables en **TEPUI // Gran Sabana Sonic Lab** se documentan automáticamente en este archivo siguiendo [Conventional Commits](https://www.conventionalcommits.org/) y [Semantic Versioning](https://semver.org/).
+
 ## [1.31.0](https://github.com/davidcastilloc/tepui-vst/compare/v1.30.0...v1.31.0) (2026-12-06)
 
 ### Nuevas Funcionalidades (Features)
