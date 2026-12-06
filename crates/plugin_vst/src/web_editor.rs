@@ -2547,6 +2547,76 @@ pub fn sync_host_daw_changed_params(
         setter.set_parameter(&params.macro4, live_macros[3]);
         setter.end_set_parameter(&params.macro4);
     }
+
+    let live_osc_b = live_params.get_osc_b_level();
+    if (params.osc_b_level.value() - live_osc_b).abs() > 1e-4 {
+        setter.begin_set_parameter(&params.osc_b_level);
+        setter.set_parameter(&params.osc_b_level, live_osc_b);
+        setter.end_set_parameter(&params.osc_b_level);
+    }
+
+    let live_wt_warp_mode = i32::from(live_params.get_wt_warp_mode());
+    if params.wt_warp_mode.value() != live_wt_warp_mode {
+        setter.begin_set_parameter(&params.wt_warp_mode);
+        setter.set_parameter(&params.wt_warp_mode, live_wt_warp_mode);
+        setter.end_set_parameter(&params.wt_warp_mode);
+    }
+
+    let live_env2_target = i32::from(live_params.get_env2_target());
+    if params.env2_target.value() != live_env2_target {
+        setter.begin_set_parameter(&params.env2_target);
+        setter.set_parameter(&params.env2_target, live_env2_target);
+        setter.end_set_parameter(&params.env2_target);
+    }
+
+    let live_env2_depth = live_params.get_env2_depth();
+    if (params.env2_depth.value() - live_env2_depth).abs() > 1e-4 {
+        setter.begin_set_parameter(&params.env2_depth);
+        setter.set_parameter(&params.env2_depth, live_env2_depth);
+        setter.end_set_parameter(&params.env2_depth);
+    }
+
+    let live_env_curve = live_params.get_env_curve();
+    if (params.env_curve.value() - live_env_curve).abs() > 1e-4 {
+        setter.begin_set_parameter(&params.env_curve);
+        setter.set_parameter(&params.env_curve, live_env_curve);
+        setter.end_set_parameter(&params.env_curve);
+    }
+
+    let live_glide = i32::from(live_params.get_glide_mode());
+    if params.glide_mode.value() != live_glide {
+        setter.begin_set_parameter(&params.glide_mode);
+        setter.set_parameter(&params.glide_mode, live_glide);
+        setter.end_set_parameter(&params.glide_mode);
+    }
+
+    let live_granular = i32::from(live_params.get_granular_mode());
+    if params.granular_mode.value() != live_granular {
+        setter.begin_set_parameter(&params.granular_mode);
+        setter.set_parameter(&params.granular_mode, live_granular);
+        setter.end_set_parameter(&params.granular_mode);
+    }
+
+    let live_fx_mode = i32::from(live_params.get_fx_mode());
+    if params.fx_mode.value() != live_fx_mode {
+        setter.begin_set_parameter(&params.fx_mode);
+        setter.set_parameter(&params.fx_mode, live_fx_mode);
+        setter.end_set_parameter(&params.fx_mode);
+    }
+
+    let live_chord = i32::from(live_params.get_chord_mode());
+    if params.chord_mode.value() != live_chord {
+        setter.begin_set_parameter(&params.chord_mode);
+        setter.set_parameter(&params.chord_mode, live_chord);
+        setter.end_set_parameter(&params.chord_mode);
+    }
+
+    let live_tuning = i32::from(live_params.get_tuning_mode());
+    if params.tuning_mode.value() != live_tuning {
+        setter.begin_set_parameter(&params.tuning_mode);
+        setter.set_parameter(&params.tuning_mode, live_tuning);
+        setter.end_set_parameter(&params.tuning_mode);
+    }
 }
 
 impl Editor for WebViewEditor {
@@ -3237,6 +3307,22 @@ pub fn sync_single_daw_param_to_live(
         "macro2" => live_params.set_macro(1, params.macro2.value()),
         "macro3" => live_params.set_macro(2, params.macro3.value()),
         "macro4" => live_params.set_macro(3, params.macro4.value()),
+        "osc_b_level" => live_params.set_osc_b_level(params.osc_b_level.value()),
+        "wt_warp_mode" => live_params.set_wt_warp_mode(params.wt_warp_mode.value().clamp(0, 3) as u8),
+        "env2_target" => live_params.set_env2_params(
+            params.env2_target.value().clamp(0, 2) as u8,
+            live_params.get_env2_depth(),
+        ),
+        "env2_depth" => live_params.set_env2_params(
+            live_params.get_env2_target(),
+            params.env2_depth.value(),
+        ),
+        "env_curve" => live_params.set_env_curve(params.env_curve.value()),
+        "glide_mode" => live_params.set_glide_mode(params.glide_mode.value().clamp(0, 2) as u8),
+        "granular_mode" => live_params.set_granular_mode(params.granular_mode.value().clamp(0, 2) as u8),
+        "fx_mode" => live_params.set_fx_mode(params.fx_mode.value().clamp(0, 3) as u8),
+        "chord_mode" => live_params.set_chord_mode(params.chord_mode.value().clamp(0, 5) as u8),
+        "tuning_mode" => live_params.set_tuning_mode(params.tuning_mode.value().clamp(0, 3) as u8),
         _ => return false,
     }
     true
@@ -3273,6 +3359,16 @@ pub fn sync_all_daw_params_to_live(params: &SamplerParams, live_params: &LivePar
         "macro2",
         "macro3",
         "macro4",
+        "osc_b_level",
+        "wt_warp_mode",
+        "env2_target",
+        "env2_depth",
+        "env_curve",
+        "glide_mode",
+        "granular_mode",
+        "fx_mode",
+        "chord_mode",
+        "tuning_mode",
     ] {
         sync_single_daw_param_to_live(id, params, live_params);
     }
@@ -4289,6 +4385,45 @@ mod tests {
         assert!(!parsed["git_sha"].as_str().unwrap_or("").is_empty());
         assert_eq!(parsed["instance_id"].as_u64(), Some(lp1.get_instance_id() as u64));
     }
+
+    #[test]
+    fn test_all_38_vst3_synth_params_sync_individually_without_clobbering() {
+        let params = Arc::new(SamplerParams::default());
+        let live = Arc::new(LiveParamStore::default());
+
+        live.set_osc_b_level(0.72);
+        live.set_wt_warp_mode(2);
+        live.set_env2_params(0, 0.65);
+        live.set_env_curve(-0.55);
+        live.set_glide_mode(2);
+        live.set_granular_mode(1);
+        live.set_fx_mode(3);
+        live.set_chord_mode(2);
+        live.set_tuning_mode(1);
+
+        assert!(sync_single_daw_param_to_live("fx_mode", &params, &live));
+        assert_eq!(live.get_fx_mode(), 0);
+        assert!((live.get_osc_b_level() - 0.72).abs() < 1e-4);
+        assert_eq!(live.get_wt_warp_mode(), 2);
+        assert!((live.get_env2_depth() - 0.65).abs() < 1e-4);
+        assert!((live.get_env_curve() + 0.55).abs() < 1e-4);
+        assert_eq!(live.get_glide_mode(), 2);
+        assert_eq!(live.get_granular_mode(), 1);
+        assert_eq!(live.get_chord_mode(), 2);
+        assert_eq!(live.get_tuning_mode(), 1);
+
+        for id in [
+            "osc_b_level", "wt_warp_mode", "env2_target", "env2_depth", "env_curve",
+            "glide_mode", "granular_mode", "fx_mode", "chord_mode", "tuning_mode",
+        ] {
+            assert!(
+                sync_single_daw_param_to_live(id, &params, &live),
+                "VST3 parameter '{}' must be wired in sync_single_daw_param_to_live",
+                id
+            );
+        }
+    }
 }
+
 
 

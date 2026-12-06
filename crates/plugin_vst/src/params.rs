@@ -813,6 +813,46 @@ pub struct SamplerParams {
     /// Macro 4: Cadena FX (Tube Drive + 3-Band OTT + Space Mix) (0.0 a 1.0)
     #[id = "macro4"]
     pub macro4: FloatParam,
+
+    /// Nivel audible del Oscilador B / Portador FM (0.0 a 1.0)
+    #[id = "osc_b_level"]
+    pub osc_b_level: FloatParam,
+
+    /// Modo de distorsión de fase Wavetable Warp (0=Bend, 1=Sync, 2=Fold, 3=PWM)
+    #[id = "wt_warp_mode"]
+    pub wt_warp_mode: IntParam,
+
+    /// Destino de la Envolvente de Modulación ENV 2 (0=Cutoff, 1=Pitch, 2=Morph)
+    #[id = "env2_target"]
+    pub env2_target: IntParam,
+
+    /// Profundidad bipolar de ENV 2 (-1.0 a +1.0)
+    #[id = "env2_depth"]
+    pub env2_depth: FloatParam,
+
+    /// Curvatura / tensión de envolventes (-1.0=Punchy Exp, 0.0=Estándar, +1.0=Swell Log)
+    #[id = "env_curve"]
+    pub env_curve: FloatParam,
+
+    /// Modo de portamento / interpretación (0=Poly, 1=Mono, 2=Legato Glide)
+    #[id = "glide_mode"]
+    pub glide_mode: IntParam,
+
+    /// Motor Granular / Freeze (0=Off, 1=Grain Cloud, 2=Freeze)
+    #[id = "granular_mode"]
+    pub granular_mode: IntParam,
+
+    /// Modo del Bus Espacial FX (0=Canyon, 1=Phaser 6-Stage, 2=Analog Tape, 3=Ping-Pong Delay)
+    #[id = "fx_mode"]
+    pub fx_mode: IntParam,
+
+    /// Modo de expansión armónica de acordes (0=Off..5)
+    #[id = "chord_mode"]
+    pub chord_mode: IntParam,
+
+    /// Modo de afinación / micro-afinación (0=12-TET, 1=Just, 2=Pythagorean, 3=Scala)
+    #[id = "tuning_mode"]
+    pub tuning_mode: IntParam,
 }
 
 impl Default for SamplerParams {
@@ -1058,6 +1098,73 @@ impl SamplerParams {
             .with_unit(" %")
             .with_value_to_string(formatters::v2s_f32_rounded(2))
             .with_smoother(SmoothingStyle::Linear(10.0)),
+
+            osc_b_level: FloatParam::new(
+                "OSC B Level",
+                0.0,
+                FloatRange::Linear { min: 0.0, max: 1.0 },
+            )
+            .with_unit(" %")
+            .with_value_to_string(formatters::v2s_f32_rounded(2))
+            .with_smoother(SmoothingStyle::Linear(10.0)),
+
+            wt_warp_mode: IntParam::new(
+                "WT Warp Mode",
+                0,
+                IntRange::Linear { min: 0, max: 3 },
+            ),
+
+            env2_target: IntParam::new(
+                "ENV 2 Target",
+                0,
+                IntRange::Linear { min: 0, max: 2 },
+            ),
+
+            env2_depth: FloatParam::new(
+                "ENV 2 Depth",
+                0.0,
+                FloatRange::Linear { min: -1.0, max: 1.0 },
+            )
+            .with_value_to_string(formatters::v2s_f32_rounded(2))
+            .with_smoother(SmoothingStyle::Linear(10.0)),
+
+            env_curve: FloatParam::new(
+                "Env Curve",
+                0.0,
+                FloatRange::Linear { min: -1.0, max: 1.0 },
+            )
+            .with_value_to_string(formatters::v2s_f32_rounded(2))
+            .with_smoother(SmoothingStyle::Linear(10.0)),
+
+            glide_mode: IntParam::new(
+                "Glide Mode",
+                0,
+                IntRange::Linear { min: 0, max: 2 },
+            ),
+
+            granular_mode: IntParam::new(
+                "Granular Mode",
+                0,
+                IntRange::Linear { min: 0, max: 2 },
+            ),
+
+            fx_mode: IntParam::new(
+                "FX Mode",
+                0,
+                IntRange::Linear { min: 0, max: 3 },
+            ),
+
+            chord_mode: IntParam::new(
+                "Chord Mode",
+                0,
+                IntRange::Linear { min: 0, max: 5 },
+            ),
+
+            tuning_mode: IntParam::new(
+                "Tuning Mode",
+                0,
+                IntRange::Linear { min: 0, max: 3 },
+            ),
         }
     }
 

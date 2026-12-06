@@ -69,6 +69,16 @@ struct LastDawParams {
     macro2: f32,
     macro3: f32,
     macro4: f32,
+    osc_b_level: f32,
+    wt_warp_mode: i32,
+    env2_target: i32,
+    env2_depth: f32,
+    env_curve: f32,
+    glide_mode: i32,
+    granular_mode: i32,
+    fx_mode: i32,
+    chord_mode: i32,
+    tuning_mode: i32,
 }
 
 impl LastDawParams {
@@ -102,6 +112,16 @@ impl LastDawParams {
             macro2: params.macro2.value(),
             macro3: params.macro3.value(),
             macro4: params.macro4.value(),
+            osc_b_level: params.osc_b_level.value(),
+            wt_warp_mode: params.wt_warp_mode.value(),
+            env2_target: params.env2_target.value(),
+            env2_depth: params.env2_depth.value(),
+            env_curve: params.env_curve.value(),
+            glide_mode: params.glide_mode.value(),
+            granular_mode: params.granular_mode.value(),
+            fx_mode: params.fx_mode.value(),
+            chord_mode: params.chord_mode.value(),
+            tuning_mode: params.tuning_mode.value(),
         }
     }
 }
@@ -583,6 +603,74 @@ impl Plugin for AiSamplerPlugin {
         if (p_m4 - self.last_daw.macro4).abs() > 1e-4 {
             self.live_params.set_macro(3, p_m4);
             self.last_daw.macro4 = p_m4;
+            daw_changed = true;
+        }
+
+        let p_osc_b = self.params.osc_b_level.value();
+        if (p_osc_b - self.last_daw.osc_b_level).abs() > 1e-4 {
+            self.live_params.set_osc_b_level(p_osc_b);
+            self.last_daw.osc_b_level = p_osc_b;
+            daw_changed = true;
+        }
+
+        let p_wt_warp_mode = self.params.wt_warp_mode.value();
+        if p_wt_warp_mode != self.last_daw.wt_warp_mode {
+            self.live_params.set_wt_warp_mode(p_wt_warp_mode.clamp(0, 3) as u8);
+            self.last_daw.wt_warp_mode = p_wt_warp_mode;
+            daw_changed = true;
+        }
+
+        let p_env2_target = self.params.env2_target.value();
+        let p_env2_depth = self.params.env2_depth.value();
+        if p_env2_target != self.last_daw.env2_target
+            || (p_env2_depth - self.last_daw.env2_depth).abs() > 1e-4
+        {
+            self.live_params
+                .set_env2_params(p_env2_target.clamp(0, 2) as u8, p_env2_depth);
+            self.last_daw.env2_target = p_env2_target;
+            self.last_daw.env2_depth = p_env2_depth;
+            daw_changed = true;
+        }
+
+        let p_env_curve = self.params.env_curve.value();
+        if (p_env_curve - self.last_daw.env_curve).abs() > 1e-4 {
+            self.live_params.set_env_curve(p_env_curve);
+            self.last_daw.env_curve = p_env_curve;
+            daw_changed = true;
+        }
+
+        let p_glide = self.params.glide_mode.value();
+        if p_glide != self.last_daw.glide_mode {
+            self.live_params.set_glide_mode(p_glide.clamp(0, 2) as u8);
+            self.last_daw.glide_mode = p_glide;
+            daw_changed = true;
+        }
+
+        let p_granular = self.params.granular_mode.value();
+        if p_granular != self.last_daw.granular_mode {
+            self.live_params.set_granular_mode(p_granular.clamp(0, 2) as u8);
+            self.last_daw.granular_mode = p_granular;
+            daw_changed = true;
+        }
+
+        let p_fx_mode = self.params.fx_mode.value();
+        if p_fx_mode != self.last_daw.fx_mode {
+            self.live_params.set_fx_mode(p_fx_mode.clamp(0, 3) as u8);
+            self.last_daw.fx_mode = p_fx_mode;
+            daw_changed = true;
+        }
+
+        let p_chord = self.params.chord_mode.value();
+        if p_chord != self.last_daw.chord_mode {
+            self.live_params.set_chord_mode(p_chord.clamp(0, 5) as u8);
+            self.last_daw.chord_mode = p_chord;
+            daw_changed = true;
+        }
+
+        let p_tuning = self.params.tuning_mode.value();
+        if p_tuning != self.last_daw.tuning_mode {
+            self.live_params.set_tuning_mode(p_tuning.clamp(0, 3) as u8);
+            self.last_daw.tuning_mode = p_tuning;
             daw_changed = true;
         }
 

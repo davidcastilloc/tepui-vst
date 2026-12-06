@@ -29997,7 +29997,7 @@
         const normUv = (uv - 1) / 7;
         state.normalized[k] = normUv;
         updateKnobUI(k, normUv);
-        sendFastParam(k, uv);
+        sendFastParam(k, normUv);
       } else {
         state.normalized[k] = valNum;
         updateKnobUI(k, valNum);
