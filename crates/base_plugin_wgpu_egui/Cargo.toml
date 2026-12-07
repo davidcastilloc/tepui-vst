@@ -11,7 +11,7 @@ base_plugin_dnd = { path = "../base_plugin_dnd" }
 nih_plug = { git = "https://github.com/robbert-vdh/nih-plug.git", default-features = false }
 baseview = { git = "https://github.com/RustAudio/baseview.git", rev = "9a0b42c09d712777b2edb4c5e0cb6baf21e988f0", features = ["opengl"] }
 wgpu = "25"
-egui = "0.32.3"
+egui = "0.37.0"
 egui-wgpu = "0.32.3"
 raw-window-handle = "0.5"
 raw-window-handle-06 = { package = "raw-window-handle", version = "0.6" }
